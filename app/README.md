@@ -103,6 +103,14 @@ ADMIN_EMAIL=you@gmail.com GMAIL_USER=you@gmail.com GMAIL_APP_PASSWORD=xxxxxxxxxx
 - When the client share reaches the 3x target, the package is marked completed and
   the panel refuses new trades for it.
 
+## Database backup guidance
+
+- The database file is `app/data.db` (override with `TN_DB_PATH`).
+- To back up: stop the server, copy `data.db`, `data.db-wal`, `data.db-shm` to a safe place, then restart.
+- On Railway the database lives on the mounted volume `/data`. Use Railway's volume snapshot or download the file with `railway ssh`.
+- Never edit the database file while the server is running.
+- Restore by replacing the files and restarting.
+
 ## Database
 
 `app/data.db` (SQLite). Delete this file to start with an empty database.

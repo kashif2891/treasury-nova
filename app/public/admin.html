@@ -20,7 +20,7 @@
   <div class="head">
     <div class="brand">
       <img class="mark" src="/logo-mark.png?v=5" alt="TREASURY NOVA logo">
-      <div><h1>TREASURY NOVA</h1><span>ADMIN PANEL</span></div>
+      <div><h1>TREASURY NOVA</h1><span>ADMIN PANEL · DEMO MODE</span></div>
     </div>
     <div style="display:flex;align-items:center;gap:14px">
       <div class="who" id="who"></div>
@@ -62,6 +62,23 @@ const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFract
 const dmy = (ts) => (ts ? new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 function say(text, type) { const m = $('msg'); m.className = 'msg show ' + (type || 'ok'); m.textContent = text; clearTimeout(m._t); m._t = setTimeout(() => { m.className = 'msg'; }, 5000); }
 function esc(s){ return String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function toCsv(rows){
+  if(!rows.length) return '';
+  const keys = Object.keys(rows[0]);
+  const lines = [keys.join(',')];
+  for(const r of rows){ lines.push(keys.map(k=>JSON.stringify(r[k]??'')).join(',')); }
+  return lines.join('\n');
+}
+function downloadCsv(name, csv){
+  const blob = new Blob([csv],{type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url);
+}
+async function exportUsersCsv(){ const d=await (await fetch('/api/admin/reports/users')).json(); downloadCsv('users.csv', toCsv(d.users)); }
+async function exportWalletsCsv(){ const d=await (await fetch('/api/admin/reports/wallets')).json(); downloadCsv('wallets.csv', toCsv(d.wallets)); }
+async function exportDepositsCsv(){ const d=await (await fetch('/api/admin/reports/deposits')).json(); downloadCsv('deposits.csv', toCsv(d.deposits)); }
+async function exportWithdrawalsCsv(){ const d=await (await fetch('/api/admin/reports/withdrawals')).json(); downloadCsv('withdrawals.csv', toCsv(d.withdrawals)); }
 
 let state = null;
 let selected = null;
@@ -403,6 +420,10 @@ async function loadReports(){
   el.innerHTML = `<div class="panel">
     <h2>Reports (simulated figures)</h2>
     <p class="hint">All financial figures are DEMO simulations.</p>
+    <button class="btn sm" onclick="exportUsersCsv()">Export users CSV</button>
+    <button class="btn sm" onclick="exportWalletsCsv()" style="margin-left:8px">Export wallets CSV</button>
+    <button class="btn sm" onclick="exportDepositsCsv()" style="margin-left:8px">Export deposits CSV</button>
+    <button class="btn sm" onclick="exportWithdrawalsCsv()" style="margin-left:8px">Export withdrawals CSV</button>
     <h3>Users (${u.users.length})</h3>
     <div class="tablebox"><table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Joined</th></tr></thead><tbody>
       ${u.users.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}</td><td>${esc(x.email||'')}</td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">None</td></tr>'}
