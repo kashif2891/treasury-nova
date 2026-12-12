@@ -5,3 +5,7 @@ app/data.db-shm
 node_modules/
 .freebuff/
 /*.png
+
+# saved web pages do not belong in the repo
+A Treasure Chest*_files/
+A Treasure Chest*.html
