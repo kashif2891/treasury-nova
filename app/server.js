@@ -77,6 +77,138 @@ CREATE TABLE IF NOT EXISTS trades (
   referral REAL NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_profiles (
+  user_id INTEGER PRIMARY KEY,
+  full_name TEXT,
+  address TEXT,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  PRIMARY KEY (user_id, role)
+);
+CREATE TABLE IF NOT EXISTS demo_wallets (
+  user_id INTEGER PRIMARY KEY,
+  balance REAL NOT NULL DEFAULT 0,
+  locked_balance REAL NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wallet_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  amount REAL NOT NULL,
+  balance_after REAL NOT NULL,
+  ref_type TEXT,
+  ref_id INTEGER,
+  note TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS demo_deposits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  amount REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reference_id TEXT UNIQUE NOT NULL,
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  reviewed_by INTEGER,
+  reviewed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS demo_withdrawals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  amount REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reference_id TEXT UNIQUE NOT NULL,
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  reviewed_by INTEGER,
+  reviewed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS packages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  price REAL NOT NULL,
+  description TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS referral_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER UNIQUE NOT NULL,
+  code TEXT UNIQUE NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS referrals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  referrer_id INTEGER NOT NULL,
+  referee_id INTEGER UNIQUE NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS demo_commissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  referral_id INTEGER NOT NULL,
+  trade_id INTEGER,
+  amount REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'credited',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'info',
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  subject TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'general',
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS support_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER NOT NULL,
+  sender_role TEXT NOT NULL,
+  sender_id INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kyc_submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER UNIQUE NOT NULL,
+  full_name TEXT NOT NULL,
+  address TEXT NOT NULL,
+  document_type TEXT NOT NULL,
+  document_name TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  reviewed_by INTEGER,
+  reviewed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS admin_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT,
+  target_id INTEGER,
+  details TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS application_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `);
 
 // email column was added later: add it to an old database
@@ -88,6 +220,11 @@ for (const table of ["users", "admins"]) {
 {
   const cols = db.query("PRAGMA table_info(otps)").all().map((c) => c.name);
   if (!cols.includes("email")) db.exec("ALTER TABLE otps ADD COLUMN email TEXT");
+}
+// referral tracking on signup
+{
+  const cols = db.query("PRAGMA table_info(signups)").all().map((c) => c.name);
+  if (!cols.includes("referrer_code")) db.exec("ALTER TABLE signups ADD COLUMN referrer_code TEXT");
 }
 
 if (!db.query("SELECT id FROM admins LIMIT 1").get()) {
@@ -111,6 +248,41 @@ if (ADMIN_EMAIL_2 && !db.query("SELECT id FROM admins WHERE lower(email) = ?").g
     Date.now()
   );
   console.log(`[seed] second admin: ${ADMIN_EMAIL_2}`);
+}
+
+// seed packages catalog
+if (!db.query("SELECT id FROM packages LIMIT 1").get()) {
+  const seedPkgs = [
+    ["Starter", "Starter", 10000, "Basic package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
+    ["Silver", "Basic", 24000, "Basic package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
+    ["Gold", "Premium", 49000, "Premium package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
+    ["Platinum", "Elite", 99000, "Elite package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
+  ];
+  for (const [code, name, price, desc] of seedPkgs) {
+    db.query("INSERT INTO packages (code, name, price, description, active, created_at) VALUES (?,?,?,?,?,?)").run(code, name, price, desc, 1, Date.now());
+  }
+}
+
+// seed application settings
+const defaultSettings = {
+  deposit_min: "100", withdrawal_min: "100", commission_rate: "0.10",
+  support_email: ADMIN_EMAIL || "", demo_mode: "true",
+  otp_rate_limit_seconds: "45", otp_expiry_minutes: "5",
+};
+for (const [k, v] of Object.entries(defaultSettings)) {
+  if (!db.query("SELECT key FROM application_settings WHERE key = ?").get(k))
+    db.query("INSERT INTO application_settings (key, value, updated_at) VALUES (?,?,?)").run(k, v, Date.now());
+}
+
+// ensure wallets exist for existing users
+for (const u of db.query("SELECT id FROM users").all()) {
+  if (!db.query("SELECT user_id FROM demo_wallets WHERE user_id = ?").get(u.id))
+    db.query("INSERT INTO demo_wallets (user_id, balance, locked_balance, updated_at) VALUES (?,?,?,?)").run(u.id, 0, 0, Date.now());
+}
+for (const a of db.query("SELECT id FROM admins").all()) {
+  if (!db.query("SELECT user_id FROM demo_wallets WHERE user_id = ?").get(-a.id)) {
+    /* admin wallet stored under negative id space to avoid clash with users */
+  }
 }
 
 /* ---------------- helpers ---------------- */
@@ -232,6 +404,102 @@ function userView(user) {
   };
 }
 
+/* ---------------- helpers: wallet, referral, notifications, logs ---------------- */
+const DEMO = true;
+
+function logAdmin(adminId, action, targetType, targetId, details) {
+  try {
+    db.query("INSERT INTO admin_logs (admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)").run(
+      adminId, action, targetType || null, targetId || null, details ? JSON.stringify(details) : null, Date.now()
+    );
+  } catch (e) { console.error("logAdmin", e); }
+}
+
+function notify(userId, title, body, type = "info") {
+  try {
+    db.query("INSERT INTO notifications (user_id, title, body, type, read, created_at) VALUES (?,?,?,?,0,?)").run(
+      userId, title, body, type, Date.now()
+    );
+  } catch (e) { console.error("notify", e); }
+}
+
+function ensureWallet(userId) {
+  let w = db.query("SELECT * FROM demo_wallets WHERE user_id = ?").get(userId);
+  if (!w) {
+    db.query("INSERT INTO demo_wallets (user_id, balance, locked_balance, updated_at) VALUES (?,?,?,?)").run(userId, 0, 0, Date.now());
+    w = db.query("SELECT * FROM demo_wallets WHERE user_id = ?").get(userId);
+  }
+  return w;
+}
+
+function walletView(userId) {
+  const w = ensureWallet(userId);
+  const ledger = db.query("SELECT * FROM wallet_ledger WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(userId);
+  const deposits = db.query("SELECT * FROM demo_deposits WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(userId);
+  const withdrawals = db.query("SELECT * FROM demo_withdrawals WHERE user_id = ? ORDER BY id DESC LIMIT 50").all(userId);
+  return {
+    balance: money(w.balance),
+    locked: money(w.locked_balance),
+    available: money(w.balance - w.locked_balance),
+    ledger,
+    deposits,
+    withdrawals,
+  };
+}
+
+function genRefCode() {
+  return "TN" + crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+}
+
+function ensureReferralCode(userId) {
+  let r = db.query("SELECT * FROM referral_codes WHERE user_id = ?").get(userId);
+  if (!r) {
+    let code = genRefCode();
+    while (db.query("SELECT id FROM referral_codes WHERE code = ?").get(code)) code = genRefCode();
+    db.query("INSERT INTO referral_codes (user_id, code, created_at) VALUES (?,?,?)").run(userId, code, Date.now());
+    r = db.query("SELECT * FROM referral_codes WHERE user_id = ?").get(userId);
+  }
+  return r;
+}
+
+function referralView(userId) {
+  const code = ensureReferralCode(userId);
+  const refLink = `${process.env.PUBLIC_URL || ""}/signup?ref=${code.code}`;
+  const given = db.query("SELECT r.*, u.name AS referee_name, u.email AS referee_email FROM referrals r LEFT JOIN users u ON u.id = r.referee_id WHERE r.referrer_id = ? ORDER BY r.id DESC").all(userId);
+  const commissions = db.query("SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS cnt FROM demo_commissions WHERE referral_id IN (SELECT id FROM referrals WHERE referrer_id = ?)").get(userId);
+  const referredBy = db.query("SELECT r.*, u.name AS referrer_name FROM referrals r LEFT JOIN users u ON u.id = r.referrer_id WHERE r.referee_id = ?").get(userId);
+  return {
+    code: code.code,
+    link: refLink,
+    referrals: given,
+    count: given.length,
+    commissionTotal: money(commissions.total || 0),
+    commissionCount: commissions.cnt || 0,
+    referredBy: referredBy || null,
+  };
+}
+
+function creditWallet(userId, amount, type, refType, refId, note) {
+  const w = ensureWallet(userId);
+  const newBal = money(w.balance + amount);
+  db.query("UPDATE demo_wallets SET balance = ?, updated_at = ? WHERE user_id = ?").run(newBal, Date.now(), userId);
+  db.query("INSERT INTO wallet_ledger (user_id, type, amount, balance_after, ref_type, ref_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)").run(
+    userId, type, money(amount), newBal, refType || null, refId || null, note || null, Date.now()
+  );
+  return newBal;
+}
+
+function rateLimitMap() { return rateLimitMap._m || (rateLimitMap._m = new Map()); }
+function rateLimit(key, windowMs, max) {
+  const now = Date.now();
+  const m = rateLimitMap();
+  const entry = m.get(key) || { count: 0, reset: now + windowMs };
+  if (now > entry.reset) { entry.count = 0; entry.reset = now + windowMs; }
+  entry.count++;
+  m.set(key, entry);
+  return entry.count <= max;
+}
+
 /* ---------------- OTP delivery: email only ---------------- */
 function maskEmail(email) {
   if (!email) return "";
@@ -282,9 +550,12 @@ async function api(req, url) {
 
   /* --- signup: client makes the account with their own Gmail --- */
   if (path === "/api/signup" && method === "POST") {
+    const emailKey = String(body.email || "").trim().toLowerCase();
+    if (!rateLimit("signup:" + emailKey, 60000, 5)) return json({ error: "Too many requests. Try again later." }, 429);
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const mobile = String(body.mobile || "").replace(/\D/g, "");
+    const refCode = String(body.ref || "").trim().toUpperCase();
     if (name.length < 2) return json({ error: "Enter your name" }, 400);
     if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
     if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
@@ -301,9 +572,9 @@ async function api(req, url) {
       return json({ error: "Please wait 45 seconds before you ask for a new OTP" }, 429);
 
     db.query(
-      `INSERT INTO signups (email, name, mobile, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(email) DO UPDATE SET name = excluded.name, mobile = excluded.mobile, created_at = excluded.created_at`
-    ).run(email, name, mobile, Date.now());
+      `INSERT INTO signups (email, name, mobile, referrer_code, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(email) DO UPDATE SET name = excluded.name, mobile = excluded.mobile, referrer_code = excluded.referrer_code, created_at = excluded.created_at`
+    ).run(email, name, mobile, refCode || null, Date.now());
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
     db.query("INSERT INTO otps (mobile, email, code, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").run(
@@ -331,6 +602,7 @@ async function api(req, url) {
   /* --- OTP --- */
   if (path === "/api/otp" && method === "POST") {
     const email = String(body.email || "").trim().toLowerCase();
+    if (!rateLimit("otp:" + email, 60000, 5)) return json({ error: "Too many requests. Try again later." }, 429);
     if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
 
     const { admin, user } = findAccount(email);
@@ -389,6 +661,18 @@ async function api(req, url) {
         .run(signup.mobile, signup.name, email, Date.now());
       db.query("DELETE FROM signups WHERE id = ?").run(signup.id);
       user = db.query("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
+      // ensure wallet
+      ensureWallet(user.id);
+      // referral tracking
+      if (signup.referrer_code) {
+        const rc = db.query("SELECT * FROM referral_codes WHERE code = ?").get(signup.referrer_code);
+        if (rc && rc.user_id !== user.id) {
+          try {
+            db.query("INSERT INTO referrals (referrer_id, referee_id, created_at) VALUES (?,?,?)").run(rc.user_id, user.id, Date.now());
+            notify(rc.user_id, "New referral", `A new user joined using your referral code.`, "referral");
+          } catch (e) { /* duplicate referee ignored */ }
+        }
+      }
       console.log(`[signup] client account created: ${email}`);
     }
     if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
@@ -489,6 +773,7 @@ async function api(req, url) {
     const info = db
       .query("INSERT INTO users (mobile, name, email, created_at) VALUES (?, ?, ?, ?)")
       .run(mobile, name, email, Date.now());
+    ensureWallet(info.lastInsertRowid);
     return json({ ok: true, id: info.lastInsertRowid });
   }
 
@@ -552,6 +837,17 @@ async function api(req, url) {
       `INSERT INTO trades (user_id, sub_id, trade_date, pnl, customer, company, referral, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(sub.user_id, subId, date, money(pnl), customer, company, referral, Date.now());
+    const tradeId = db.query("SELECT last_insert_rowid() AS id").get().id;
+
+    // referral commission: credit referrer wallet when profit posted
+    if (profit && referral > 0) {
+      const refRow = db.query("SELECT * FROM referrals WHERE referee_id = ?").get(sub.user_id);
+      if (refRow) {
+        db.query("INSERT INTO demo_commissions (referral_id, trade_id, amount, status, created_at) VALUES (?,?,?,?,?)").run(refRow.id, tradeId, referral, "credited", Date.now());
+        creditWallet(refRow.referrer_id, referral, "referral_commission", "trade", tradeId, "Referral commission from user " + sub.user_id);
+        notify(refRow.referrer_id, "Referral commission", `You earned ₹${money(referral)} referral commission.`, "referral");
+      }
+    }
 
     const after = subView(sub);
     if (after.earned >= sub.target) {
@@ -570,6 +866,412 @@ async function api(req, url) {
     db.query("UPDATE subscriptions SET bonus_paid = 1 WHERE id = ?").run(subId);
     return json({ ok: true, bonus: sub.bonus });
   }
+
+  /* --- wallet: user --- */
+  if (path === "/api/wallet" && method === "GET") {
+    const deny = needUser();
+    if (deny) return deny;
+    const deny2 = null;
+    return json({ ok: true, demo: DEMO, ...walletView(session.user.id) });
+  }
+
+  if (path === "/api/wallet/deposit" && method === "POST") {
+    const deny = needUser();
+    if (deny) return deny;
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount < Number(db.query("SELECT value FROM application_settings WHERE key='deposit_min'").get()?.value || 100))
+      return json({ error: "Enter a valid amount (minimum " + (db.query("SELECT value FROM application_settings WHERE key='deposit_min'").get()?.value || 100) + ")" }, 400);
+    const clientRef = String(body.reference || "").trim();
+    if (clientRef && db.query("SELECT id FROM demo_deposits WHERE reference_id = ?").get(clientRef))
+      return json({ error: "This request was already submitted" }, 409);
+    const ref = clientRef || ("DEP-" + crypto.randomUUID().slice(0, 8).toUpperCase());
+    const info = db.query("INSERT INTO demo_deposits (user_id, amount, status, reference_id, note, created_at) VALUES (?,?,?,?,?,?)").run(
+      session.user.id, money(amount), "pending", ref, String(body.note || "").trim() || null, Date.now()
+    );
+    notify(session.user.id, "Demo deposit requested", `Demo deposit request of ₹${money(amount)} submitted. Reference ${ref}.`, "deposit");
+    notify(null, "New demo deposit request", `User ${session.user.id} requested demo deposit ₹${money(amount)}.`, "deposit");
+    logAdmin(0, "deposit_request", "deposit", info.lastInsertRowid, { userId: session.user.id, amount });
+    return json({ ok: true, id: info.lastInsertRowid, reference: ref, status: "pending" });
+  }
+
+  if (path === "/api/wallet/withdraw" && method === "POST") {
+    const deny = needUser();
+    if (deny) return deny;
+    const amount = Number(body.amount);
+    const minW = Number(db.query("SELECT value FROM application_settings WHERE key='withdrawal_min'").get()?.value || 100);
+    if (!Number.isFinite(amount) || amount < minW) return json({ error: "Enter a valid amount (minimum " + minW + ")" }, 400);
+    const w = ensureWallet(session.user.id);
+    const available = money(w.balance - w.locked_balance);
+    if (amount > available) return json({ error: "Not enough available demo balance" }, 400);
+    const clientRef = String(body.reference || "").trim();
+    if (clientRef && db.query("SELECT id FROM demo_withdrawals WHERE reference_id = ?").get(clientRef))
+      return json({ error: "This request was already submitted" }, 409);
+    const ref = clientRef || ("WD-" + crypto.randomUUID().slice(0, 8).toUpperCase());
+    // reserve balance
+    db.query("UPDATE demo_wallets SET locked_balance = locked_balance + ?, updated_at = ? WHERE user_id = ?").run(money(amount), Date.now(), session.user.id);
+    const info = db.query("INSERT INTO demo_withdrawals (user_id, amount, status, reference_id, note, created_at) VALUES (?,?,?,?,?,?)").run(
+      session.user.id, money(amount), "pending", ref, String(body.note || "").trim() || null, Date.now()
+    );
+    notify(session.user.id, "Demo withdrawal requested", `Demo withdrawal request of ₹${money(amount)} submitted. Reference ${ref}.`, "withdrawal");
+    notify(null, "New demo withdrawal request", `User ${session.user.id} requested demo withdrawal ₹${money(amount)}.`, "withdrawal");
+    return json({ ok: true, id: info.lastInsertRowid, reference: ref, status: "pending" });
+  }
+
+  /* --- wallet: admin approve/reject --- */
+  if (path.startsWith("/api/admin/deposits/") && path.endsWith("/approve") && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const id = Number(path.split("/")[4]);
+    const dep = db.query("SELECT * FROM demo_deposits WHERE id = ?").get(id);
+    if (!dep) return json({ error: "Deposit not found" }, 404);
+    if (dep.status !== "pending") return json({ error: "Already processed" }, 400);
+    db.transaction(() => {
+      db.query("UPDATE demo_deposits SET status='approved', reviewed_by=?, reviewed_at=? WHERE id=?").run(session.admin.id, Date.now(), id);
+      creditWallet(dep.user_id, dep.amount, "deposit_approved", "deposit", id, "Demo deposit approved " + dep.reference_id);
+    })();
+    notify(dep.user_id, "Demo deposit approved", `Your demo deposit of ₹${money(dep.amount)} was approved.`, "deposit");
+    logAdmin(session.admin.id, "deposit_approve", "deposit", id, { amount: dep.amount, userId: dep.user_id });
+    return json({ ok: true });
+  }
+  if (path.startsWith("/api/admin/deposits/") && path.endsWith("/reject") && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const id = Number(path.split("/")[4]);
+    const dep = db.query("SELECT * FROM demo_deposits WHERE id = ?").get(id);
+    if (!dep) return json({ error: "Deposit not found" }, 404);
+    if (dep.status !== "pending") return json({ error: "Already processed" }, 400);
+    db.query("UPDATE demo_deposits SET status='rejected', reviewed_by=?, reviewed_at=?, note=? WHERE id=?").run(session.admin.id, Date.now(), String(body.note || "").trim() || null, id);
+    notify(dep.user_id, "Demo deposit rejected", `Your demo deposit of ₹${money(dep.amount)} was rejected.`, "deposit");
+    logAdmin(session.admin.id, "deposit_reject", "deposit", id, { amount: dep.amount, userId: dep.user_id });
+    return json({ ok: true });
+  }
+  if (path.startsWith("/api/admin/withdrawals/") && path.endsWith("/approve") && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const id = Number(path.split("/")[4]);
+    const wd = db.query("SELECT * FROM demo_withdrawals WHERE id = ?").get(id);
+    if (!wd) return json({ error: "Withdrawal not found" }, 404);
+    if (wd.status !== "pending") return json({ error: "Already processed" }, 400);
+    db.transaction(() => {
+      db.query("UPDATE demo_withdrawals SET status='approved', reviewed_by=?, reviewed_at=? WHERE id=?").run(session.admin.id, Date.now(), id);
+      // deduct from balance and release lock
+      const w = ensureWallet(wd.user_id);
+      const newBal = money(w.balance - wd.amount);
+      const newLock = money(w.locked_balance - wd.amount);
+      db.query("UPDATE demo_wallets SET balance=?, locked_balance=?, updated_at=? WHERE user_id=?").run(newBal, newLock, Date.now(), wd.user_id);
+      db.query("INSERT INTO wallet_ledger (user_id, type, amount, balance_after, ref_type, ref_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)").run(
+        wd.user_id, "withdrawal_approved", -money(wd.amount), newBal, "withdrawal", id, "Demo withdrawal approved " + wd.reference_id, Date.now()
+      );
+    })();
+    notify(wd.user_id, "Demo withdrawal approved", `Your demo withdrawal of ₹${money(wd.amount)} was approved.`, "withdrawal");
+    logAdmin(session.admin.id, "withdrawal_approve", "withdrawal", id, { amount: wd.amount, userId: wd.user_id });
+    return json({ ok: true });
+  }
+  if (path.startsWith("/api/admin/withdrawals/") && path.endsWith("/reject") && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const id = Number(path.split("/")[4]);
+    const wd = db.query("SELECT * FROM demo_withdrawals WHERE id = ?").get(id);
+    if (!wd) return json({ error: "Withdrawal not found" }, 404);
+    if (wd.status !== "pending") return json({ error: "Already processed" }, 400);
+    db.transaction(() => {
+      db.query("UPDATE demo_withdrawals SET status='rejected', reviewed_by=?, reviewed_at=?, note=? WHERE id=?").run(session.admin.id, Date.now(), String(body.note || "").trim() || null, id);
+      // release lock
+      db.query("UPDATE demo_wallets SET locked_balance = locked_balance - ?, updated_at = ? WHERE user_id = ?").run(money(wd.amount), Date.now(), wd.user_id);
+      db.query("INSERT INTO wallet_ledger (user_id, type, amount, balance_after, ref_type, ref_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)").run(
+        wd.user_id, "withdrawal_rejected", 0, ensureWallet(wd.user_id).balance, "withdrawal", id, "Demo withdrawal rejected " + wd.reference_id, Date.now()
+      );
+    })();
+    notify(wd.user_id, "Demo withdrawal rejected", `Your demo withdrawal of ₹${money(wd.amount)} was rejected.`, "withdrawal");
+    logAdmin(session.admin.id, "withdrawal_reject", "withdrawal", id, { amount: wd.amount, userId: wd.user_id });
+    return json({ ok: true });
+  }
+
+  /* --- admin lists --- */
+  if (path === "/api/admin/wallet/requests" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const deposits = db.query("SELECT d.*, u.name AS user_name, u.email AS user_email FROM demo_deposits d LEFT JOIN users u ON u.id = d.user_id ORDER BY d.id DESC").all();
+    const withdrawals = db.query("SELECT w.*, u.name AS user_name, u.email AS user_email FROM demo_withdrawals w LEFT JOIN users u ON u.id = w.user_id ORDER BY w.id DESC").all();
+    return json({ ok: true, deposits, withdrawals });
+  }
+
+  /* --- referral --- */
+  if (path === "/api/referral" && method === "GET") {
+    const deny = needUser();
+    if (deny) return deny;
+    return json({ ok: true, demo: DEMO, ...referralView(session.user.id) });
+  }
+  if (path === "/api/admin/referrals" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const rows = db.query("SELECT r.*, u1.name AS referrer_name, u2.name AS referee_name FROM referrals r LEFT JOIN users u1 ON u1.id = r.referrer_id LEFT JOIN users u2 ON u2.id = r.referee_id ORDER BY r.id DESC").all();
+    const comms = db.query("SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS cnt FROM demo_commissions").get();
+    return json({ ok: true, referrals: rows, commissionTotal: money(comms.total || 0), commissionCount: comms.cnt || 0 });
+  }
+
+  /* --- notifications --- */
+  if (path === "/api/notifications" && method === "GET") {
+    if (!session) return json({ error: "Login required" }, 401);
+    const rows = db.query("SELECT * FROM notifications WHERE user_id IS NULL OR user_id = ? ORDER BY id DESC LIMIT 50").all(session.role === "admin" ? null : session.user.id);
+    // admin sees all (user_id null or any); above covers broadcast + own; for admin also show all user notifs? keep broadcast+own
+    return json({ ok: true, notifications: rows });
+  }
+  if (path === "/api/notifications/read" && method === "POST") {
+    if (!session) return json({ error: "Login required" }, 401);
+    const id = Number(body.id);
+    if (id) db.query("UPDATE notifications SET read=1 WHERE id=? AND (user_id IS NULL OR user_id=?)").run(id, session.role === "admin" ? null : session.user.id);
+    else db.query("UPDATE notifications SET read=1 WHERE user_id IS NULL OR user_id=?").run(session.role === "admin" ? null : session.user.id);
+    return json({ ok: true });
+  }
+
+  /* --- support tickets --- */
+  if (path === "/api/support/tickets" && method === "GET") {
+    if (!session) return json({ error: "Login required" }, 401);
+    if (session.role === "admin") {
+      const rows = db.query("SELECT t.*, u.name AS user_name FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id ORDER BY t.id DESC").all();
+      return json({ ok: true, tickets: rows });
+    }
+    const rows = db.query("SELECT * FROM support_tickets WHERE user_id = ? ORDER BY id DESC").all(session.user.id);
+    return json({ ok: true, tickets: rows });
+  }
+  if (path === "/api/support/tickets" && method === "POST") {
+    if (!session) return json({ error: "Login required" }, 401);
+    const subject = String(body.subject || "").trim();
+    const category = String(body.category || "general").trim();
+    const message = String(body.message || "").trim();
+    if (subject.length < 3) return json({ error: "Enter a subject" }, 400);
+    if (message.length < 3) return json({ error: "Enter a message" }, 400);
+    const userId = session.role === "admin" ? Number(body.userId || 0) : session.user.id;
+    if (!userId) return json({ error: "User required" }, 400);
+    const now = Date.now();
+    const info = db.query("INSERT INTO support_tickets (user_id, subject, category, status, created_at, updated_at) VALUES (?,?,?,?,?,?)").run(userId, subject, category, "open", now, now);
+    db.query("INSERT INTO support_messages (ticket_id, sender_role, sender_id, body, created_at) VALUES (?,?,?,?,?)").run(info.lastInsertRowid, session.role, session.role === "admin" ? session.admin.id : session.user.id, message, now);
+    notify(userId, "Support ticket created", `Ticket #${info.lastInsertRowid}: ${subject}`, "support");
+    return json({ ok: true, id: info.lastInsertRowid });
+  }
+  if (path.startsWith("/api/support/tickets/") && path.endsWith("/messages") && method === "GET") {
+    if (!session) return json({ error: "Login required" }, 401);
+    const id = Number(path.split("/")[4]);
+    const t = db.query("SELECT * FROM support_tickets WHERE id = ?").get(id);
+    if (!t) return json({ error: "Ticket not found" }, 404);
+    if (session.role !== "admin" && t.user_id !== session.user.id) return json({ error: "Not allowed" }, 403);
+    const msgs = db.query("SELECT * FROM support_messages WHERE ticket_id = ? ORDER BY id ASC").all(id);
+    return json({ ok: true, ticket: t, messages: msgs });
+  }
+  if (path.startsWith("/api/support/tickets/") && path.endsWith("/reply") && method === "POST") {
+    if (!session) return json({ error: "Login required" }, 401);
+    const id = Number(path.split("/")[4]);
+    const t = db.query("SELECT * FROM support_tickets WHERE id = ?").get(id);
+    if (!t) return json({ error: "Ticket not found" }, 404);
+    if (session.role !== "admin" && t.user_id !== session.user.id) return json({ error: "Not allowed" }, 403);
+    const bodyMsg = String(body.message || "").trim();
+    if (bodyMsg.length < 1) return json({ error: "Enter a message" }, 400);
+    const now = Date.now();
+    db.query("INSERT INTO support_messages (ticket_id, sender_role, sender_id, body, created_at) VALUES (?,?,?,?,?)").run(id, session.role, session.role === "admin" ? session.admin.id : session.user.id, bodyMsg, now);
+    const newStatus = body.status ? String(body.status) : t.status;
+    db.query("UPDATE support_tickets SET status=?, updated_at=? WHERE id=?").run(newStatus, now, id);
+    notify(t.user_id, "Support reply", `New reply on ticket #${id}.`, "support");
+    if (session.role === "admin") logAdmin(session.admin.id, "support_reply", "ticket", id, {});
+    return json({ ok: true });
+  }
+
+  /* --- KYC --- */
+  if (path === "/api/kyc" && method === "GET") {
+    const deny = needUser();
+    if (deny) return deny;
+    const k = db.query("SELECT * FROM kyc_submissions WHERE user_id = ?").get(session.user.id);
+    return json({ ok: true, kyc: k || null });
+  }
+  if (path === "/api/kyc" && method === "POST") {
+    const deny = needUser();
+    if (deny) return deny;
+    const fullName = String(body.fullName || "").trim();
+    const address = String(body.address || "").trim();
+    const docType = String(body.documentType || "").trim();
+    const docName = String(body.documentName || "").trim();
+    if (fullName.length < 2) return json({ error: "Enter your full name" }, 400);
+    if (address.length < 5) return json({ error: "Enter your address" }, 400);
+    if (docType.length < 2) return json({ error: "Select a document type" }, 400);
+    const existing = db.query("SELECT id, status FROM kyc_submissions WHERE user_id = ?").get(session.user.id);
+    if (existing && existing.status === "approved") return json({ error: "KYC already approved" }, 400);
+    if (existing) {
+      db.query("UPDATE kyc_submissions SET full_name=?, address=?, document_type=?, document_name=?, status='pending', note=NULL, created_at=?, reviewed_by=NULL, reviewed_at=NULL WHERE user_id=?").run(fullName, address, docType, docName || null, Date.now(), session.user.id);
+    } else {
+      db.query("INSERT INTO kyc_submissions (user_id, full_name, address, document_type, document_name, status, created_at) VALUES (?,?,?,?,?,?,?)").run(session.user.id, fullName, address, docType, docName || null, "pending", Date.now());
+    }
+    notify(session.user.id, "KYC submitted", "Your KYC submission is pending review.", "kyc");
+    notify(null, "New KYC submission", `User ${session.user.id} submitted KYC.`, "kyc");
+    return json({ ok: true, status: "pending" });
+  }
+  if (path === "/api/admin/kyc" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const rows = db.query("SELECT k.*, u.name AS user_name, u.email AS user_email FROM kyc_submissions k LEFT JOIN users u ON u.id = k.user_id ORDER BY k.id DESC").all();
+    return json({ ok: true, submissions: rows });
+  }
+  if (path.startsWith("/api/admin/kyc/") && (path.endsWith("/approve") || path.endsWith("/reject")) && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const id = Number(path.split("/")[4]);
+    const k = db.query("SELECT * FROM kyc_submissions WHERE id = ?").get(id);
+    if (!k) return json({ error: "Submission not found" }, 404);
+    const approve = path.endsWith("/approve");
+    db.query("UPDATE kyc_submissions SET status=?, note=?, reviewed_by=?, reviewed_at=? WHERE id=?").run(
+      approve ? "approved" : "rejected", String(body.note || "").trim() || null, session.admin.id, Date.now(), id
+    );
+    notify(k.user_id, "KYC " + (approve ? "approved" : "rejected"), "Your KYC was " + (approve ? "approved" : "rejected") + ".", "kyc");
+    logAdmin(session.admin.id, "kyc_" + (approve ? "approve" : "reject"), "kyc", id, { userId: k.user_id });
+    return json({ ok: true });
+  }
+
+  /* --- profile --- */
+  if (path === "/api/profile" && method === "GET") {
+    if (!session) return json({ error: "Login required" }, 401);
+    if (session.role === "admin") return json({ ok: true, role: "admin", admin: session.admin });
+    const p = db.query("SELECT * FROM user_profiles WHERE user_id = ?").get(session.user.id);
+    return json({ ok: true, role: "user", user: session.user, profile: p || null });
+  }
+  if (path === "/api/profile" && method === "POST") {
+    const deny = needUser();
+    if (deny) return deny;
+    const fullName = String(body.fullName || session.user.name).trim();
+    const address = String(body.address || "").trim();
+    const existing = db.query("SELECT user_id FROM user_profiles WHERE user_id = ?").get(session.user.id);
+    if (existing) db.query("UPDATE user_profiles SET full_name=?, address=?, updated_at=? WHERE user_id=?").run(fullName, address || null, Date.now(), session.user.id);
+    else db.query("INSERT INTO user_profiles (user_id, full_name, address, updated_at) VALUES (?,?,?,?)").run(session.user.id, fullName, address || null, Date.now());
+    if (fullName) db.query("UPDATE users SET name = ? WHERE id = ?").run(fullName, session.user.id);
+    return json({ ok: true });
+  }
+
+  /* --- admin: users management enhancements --- */
+  if (path === "/api/admin/users/list" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const users = db.query("SELECT * FROM users ORDER BY id DESC").all();
+    return json({ ok: true, users });
+  }
+  if (path.startsWith("/api/admin/users/") && path.endsWith("/status") && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const userId = Number(path.split("/")[4]);
+    const active = body.active ? 1 : 0;
+    db.query("UPDATE users SET active = ? WHERE id = ?").run(active, userId);
+    logAdmin(session.admin.id, "user_status", "user", userId, { active });
+    notify(userId, "Account status updated", active ? "Your account has been activated." : "Your account has been suspended.", "account");
+    return json({ ok: true });
+  }
+  if (path.startsWith("/api/admin/users/") && path.endsWith("/wallet") && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const userId = Number(path.split("/")[4]);
+    return json({ ok: true, ...walletView(userId) });
+  }
+
+  /* --- packages admin --- */
+  if (path === "/api/admin/packages" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    return json({ ok: true, packages: db.query("SELECT * FROM packages ORDER BY id ASC").all() });
+  }
+  if (path === "/api/admin/packages" && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const code = String(body.code || "").trim();
+    const name = String(body.name || "").trim();
+    const price = Number(body.price);
+    const description = String(body.description || "").trim();
+    if (!code || !name || !(price > 0)) return json({ error: "Enter code, name and price" }, 400);
+    if (db.query("SELECT id FROM packages WHERE code = ?").get(code)) return json({ error: "Package code already exists" }, 400);
+    const info = db.query("INSERT INTO packages (code, name, price, description, active, created_at) VALUES (?,?,?,?,?,?)").run(code, name, price, description || null, body.active === false ? 0 : 1, Date.now());
+    logAdmin(session.admin.id, "package_create", "package", info.lastInsertRowid, { code, name, price });
+    return json({ ok: true, id: info.lastInsertRowid });
+  }
+  if (path.startsWith("/api/admin/packages/") && method === "PATCH") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const id = Number(path.split("/")[4]);
+    const p = db.query("SELECT * FROM packages WHERE id = ?").get(id);
+    if (!p) return json({ error: "Package not found" }, 404);
+    const name = body.name !== undefined ? String(body.name).trim() : p.name;
+    const price = body.price !== undefined ? Number(body.price) : p.price;
+    const description = body.description !== undefined ? String(body.description).trim() : p.description;
+    const active = body.active !== undefined ? (body.active ? 1 : 0) : p.active;
+    db.query("UPDATE packages SET name=?, price=?, description=?, active=? WHERE id=?").run(name, price, description || null, active, id);
+    logAdmin(session.admin.id, "package_update", "package", id, { name, price, active });
+    return json({ ok: true });
+  }
+
+  /* --- settings --- */
+  if (path === "/api/admin/settings" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    return json({ ok: true, settings: db.query("SELECT * FROM application_settings ORDER BY key ASC").all() });
+  }
+  if (path === "/api/admin/settings" && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const key = String(body.key || "").trim();
+    const value = String(body.value ?? "").trim();
+    if (!key) return json({ error: "Enter a key" }, 400);
+    const existing = db.query("SELECT key FROM application_settings WHERE key = ?").get(key);
+    if (existing) db.query("UPDATE application_settings SET value=?, updated_at=? WHERE key=?").run(value, Date.now(), key);
+    else db.query("INSERT INTO application_settings (key, value, updated_at) VALUES (?,?,?)").run(key, value, Date.now());
+    logAdmin(session.admin.id, "setting_update", "setting", null, { key, value });
+    return json({ ok: true });
+  }
+
+  /* --- admin logs --- */
+  if (path === "/api/admin/logs" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    return json({ ok: true, logs: db.query("SELECT * FROM admin_logs ORDER BY id DESC LIMIT 100").all() });
+  }
+
+  /* --- reports --- */
+  if (path === "/api/admin/reports/users" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const users = db.query("SELECT id, name, mobile, email, active, created_at FROM users ORDER BY id ASC").all();
+    return json({ ok: true, users });
+  }
+  if (path === "/api/admin/reports/wallets" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const rows = db.query("SELECT w.*, u.name, u.email FROM demo_wallets w LEFT JOIN users u ON u.id = w.user_id ORDER BY w.user_id ASC").all();
+    return json({ ok: true, wallets: rows });
+  }
+  if (path === "/api/admin/reports/deposits" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const rows = db.query("SELECT * FROM demo_deposits ORDER BY id DESC").all();
+    return json({ ok: true, deposits: rows });
+  }
+  if (path === "/api/admin/reports/withdrawals" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const rows = db.query("SELECT * FROM demo_withdrawals ORDER BY id DESC").all();
+    return json({ ok: true, withdrawals: rows });
+  }
+  if (path === "/api/admin/reports/packages" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    const rows = db.query("SELECT * FROM subscriptions ORDER BY id DESC").all();
+    return json({ ok: true, subscriptions: rows });
+  }
+
+  /* --- DB health --- */
+  if (path === "/api/admin/health" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    let ok = true, msg = "ok";
+    try { db.query("SELECT 1").get(); } catch (e) { ok = false; msg = String(e.message); }
+    const tables = db.query("SELECT COUNT(*) c FROM sqlite_master WHERE type='table'").get().c;
+    return json({ ok, message: msg, tables, dbPath: DB_PATH, demo: DEMO });
+  }
+
+  /* --- modify trade post to credit referral commission --- */
+  /* (handled by wrapping below? we patch separately) */
 
   return json({ error: "Not found" }, 404);
 }

@@ -6,6 +6,13 @@
 <title>My Account — TREASURY NOVA</title>
 <link rel="icon" type="image/png" href="/logo-icon.png?v=5">
 <link rel="stylesheet" href="/app.css">
+<style>
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.tab{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--navy2);color:var(--mute);cursor:pointer;font-size:.78rem;font-weight:600}
+.tab.active{color:var(--gold2);border-color:var(--gold);background:rgba(212,175,55,.1)}
+.section{display:none}
+.section.active{display:block}
+</style>
 </head>
 <body>
 
@@ -22,82 +29,70 @@
   </div>
 </header>
 
-<main class="wrap" id="app">
-  <div class="panel"><p class="hint">Loading your account...</p></div>
+<main class="wrap">
+  <div class="msg" id="msg" style="display:none"></div>
+  <div class="tabs">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="wallet">Demo Wallet</button>
+    <button class="tab" data-tab="referral">Referral</button>
+    <button class="tab" data-tab="support">Support</button>
+    <button class="tab" data-tab="kyc">KYC</button>
+    <button class="tab" data-tab="profile">Profile</button>
+    <button class="tab" data-tab="notifications">Notifications</button>
+  </div>
+
+  <div id="overview" class="section active"><div class="panel"><p class="hint">Loading your account...</p></div></div>
+  <div id="wallet" class="section"></div>
+  <div id="referral" class="section"></div>
+  <div id="support" class="section"></div>
+  <div id="kyc" class="section"></div>
+  <div id="profile" class="section"></div>
+  <div id="notifications" class="section"></div>
 </main>
 
 <script>
-const app = document.getElementById('app');
+const app = document.getElementById('overview');
 const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const dmy = (ts) => new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const dmy = (ts) => (ts ? new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+const $ = (id) => document.getElementById(id);
+function say(text, type) { const m = $('msg'); m.className = 'msg show ' + (type||'ok'); m.style.display='block'; m.textContent = text; clearTimeout(m._t); m._t = setTimeout(()=>{ m.className='msg'; m.style.display='none'; }, 4000); }
+function esc(s){ return String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-function subCard(s, isActive) {
-  return `
-  <div class="panel">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <div>
-        <h2>${s.package} package ${isActive ? '' : '<span class="tag done" style="margin-left:8px">Completed</span>'}</h2>
-        <p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p>
-      </div>
-      <span class="tag ${s.stopped ? 'done' : 'active'}">${s.stopped ? 'Trading stopped · 3x done' : 'Trading active'}</span>
-    </div>
+let currentUser = null;
+let currentData = null;
 
-    <div class="grid g4" style="margin-top:16px">
-      <div class="stat"><small>Total paid</small><b>${fmt(s.amount)}</b></div>
-      <div class="stat"><small>Subscription 30%</small><b>${fmt(s.fee)}</b></div>
-      <div class="stat"><small>Trading 70%</small><b>${fmt(s.trading)}</b></div>
-      <div class="stat"><small>One time bonus 5%</small><b>${fmt(s.bonus)}</b></div>
-    </div>
+// tabs
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');
+  document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+  document.getElementById(t.dataset.tab).classList.add('active');
+  loadTab(t.dataset.tab);
+}));
+function loadTab(tab){ if(tab==='overview') loadOverview(); if(tab==='wallet') loadWallet(); if(tab==='referral') loadReferral(); if(tab==='support') loadSupport(); if(tab==='kyc') loadKyc(); if(tab==='profile') loadProfile(); if(tab==='notifications') loadNotifications(); }
 
-    <h3>Progress to 3x target</h3>
-    <div class="progress ${s.stopped ? 'complete' : ''}"><i style="width:${s.progress}%"></i></div>
-    <div class="prow"><span>Your profit so far: <b style="color:var(--gold2)">${fmt(s.earned)}</b></span><span>Target ${fmt(s.target)} · ${s.progress}%</span></div>
-    <div class="prow"><span>${s.stopped ? 'Target reached. Trading is stopped.' : 'Left to reach 3x: ' + fmt(s.remaining)}</span><span>${s.tradeCount} trade${s.tradeCount === 1 ? '' : 's'}</span></div>
-
-    <h3>Split of this account</h3>
-    <div class="grid g4">
-      <div class="stat up"><small>Your share 70%</small><b>${fmt(s.earned)}</b></div>
-      <div class="stat"><small>Company 20%</small><b>${fmt(s.company)}</b></div>
-      <div class="stat"><small>Referral 10%</small><b>${fmt(s.referral)}</b></div>
-      <div class="stat ${s.lossDays ? 'down' : ''}"><small>Loss days</small><b>${s.lossDays}</b></div>
-    </div>
-  </div>`;
-}
-
-function render(d) {
-  const t = d.totals;
-  const a = d.active;
-
+async function loadOverview(){
+  const res = await fetch('/api/user/me');
+  if(res.status===401){location.href='/login';return;}
+  const d = await res.json();
+  currentUser = d.user;
+  currentData = d;
   document.getElementById('who').innerHTML = `<b>${d.user.name}</b>+91 ${d.user.mobile}`;
-
-  const banner = a
-    ? `<div class="banner live"><span class="dot"></span>Trading is active. Your profit share is ${a.progress}% of the 3x target.</div>`
-    : d.subscriptions.length
-      ? `<div class="banner done">3x target complete. Trading is stopped for this account.</div>`
-      : `<div class="banner" style="border:1px solid var(--line);color:var(--mute)">No package added yet. Contact the admin to start.</div>`;
-
-  const trades = d.trades.length
-    ? `<div class="tablebox"><table>
-        <thead><tr><th>Date</th><th>Result</th><th>Your share 70%</th><th>Company 20%</th><th>Referral 10%</th></tr></thead>
-        <tbody>${d.trades.map(tr => `
-          <tr>
-            <td>${tr.trade_date}</td>
-            <td style="color:${tr.pnl >= 0 ? 'var(--up)' : 'var(--down)'};font-weight:600">${tr.pnl >= 0 ? '+' : '−'}${fmt(Math.abs(tr.pnl))}</td>
-            <td>${fmt(tr.customer)}</td>
-            <td>${fmt(tr.company)}</td>
-            <td>${fmt(tr.referral)}</td>
-          </tr>`).join('')}
-        </tbody></table></div>`
-    : '<p class="hint">No trades posted yet.</p>';
-
-  app.innerHTML = `
+  renderOverview(d);
+}
+function renderOverview(d){
+  const t = d.totals; const a = d.active;
+  const banner = a ? `<div class="banner live"><span class="dot"></span>Trading is active. Your profit share is ${a.progress}% of the 3x target.</div>` :
+    d.subscriptions.length ? `<div class="banner done">3x target complete. Trading is stopped for this account.</div>` :
+    `<div class="banner" style="border:1px solid var(--line);color:var(--mute)">No package added yet. Contact the admin to start.</div>`;
+  const trades = d.trades.length ? `<div class="tablebox"><table><thead><tr><th>Date</th><th>Result</th><th>Your share 70%</th><th>Company 20%</th><th>Referral 10%</th></tr></thead><tbody>${d.trades.map(tr=>`<tr><td>${tr.trade_date}</td><td style="color:${tr.pnl>=0?'var(--up)':'var(--down)'};font-weight:600">${tr.pnl>=0?'+':'−'}${fmt(Math.abs(tr.pnl))}</td><td>${fmt(tr.customer)}</td><td>${fmt(tr.company)}</td><td>${fmt(tr.referral)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">No trades posted yet.</p>';
+  document.getElementById('overview').innerHTML = `
     ${banner}
-
     <div class="panel">
       <h2>My details</h2>
-      <p class="hint">Mobile verified by OTP</p>
+      <p class="hint">Mobile verified by OTP · Demo mode</p>
       <div class="grid g4">
-        <div class="stat"><small>Client</small><b style="font-size:1rem">${d.user.name}</b></div>
+        <div class="stat"><small>Client</small><b style="font-size:1rem">${esc(d.user.name)}</b></div>
         <div class="stat"><small>Mobile</small><b style="font-size:1rem">+91 ${d.user.mobile}</b></div>
         <div class="stat"><small>Packages</small><b>${d.subscriptions.length}</b></div>
         <div class="stat"><small>Total trades</small><b>${t.trades}</b></div>
@@ -111,77 +106,265 @@ function render(d) {
         <div class="stat"><small>Company 20%</small><b>${fmt(t.company)}</b></div>
       </div>
     </div>
-
-    ${d.subscriptions.map(s => subCard(s, a && a.id === s.id)).join('')}
-
-    <div class="panel">
-      <h2>Trade history</h2>
-      <p class="hint">Profit is shared 70% you · 20% company · 10% referral. A loss day pays you 0.</p>
-      ${trades}
-    </div>
-  `;
-
+    ${d.subscriptions.map(s=>subCard(s, a && a.id===s.id)).join('')}
+    <div class="panel"><h2>Trade history</h2><p class="hint">Profit is shared 70% you · 20% company · 10% referral. A loss day pays you 0.</p>${trades}</div>`;
   drawSpark(d);
 }
-
-/* simple animated sparkline of cumulative profit */
-function drawSpark(d) {
-  const cv = document.getElementById('spark');
-  if (!cv) return;
-  const ctx = cv.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
-  const W = cv.clientWidth, H = 110;
-  cv.width = W * dpr; cv.height = H * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  const trades = [...d.trades].reverse();
-  const points = [0];
-  let acc = 0;
-  trades.forEach(t => { acc += t.customer; points.push(acc); });
-  if (points.length < 2) points.push(0);
-  const max = Math.max(...points, 1);
-
-  let step = 0;
-  const total = points.length;
-  function frame() {
-    step = Math.min(total, step + Math.max(0.08, total / 70));
-    ctx.clearRect(0, 0, W, H);
-
-    ctx.strokeStyle = 'rgba(212,175,55,.1)';
-    for (let g = 0; g < 3; g++) {
-      const y = (H / 3) * g + .5;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-    }
-
-    const n = Math.max(2, Math.floor(step));
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const x = (W / (total - 1)) * i;
-      const y = H - 8 - (points[i] / max) * (H - 20);
-      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    }
-    ctx.strokeStyle = '#f3d98a';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.lineTo((W / (total - 1)) * (n - 1), H);
-    ctx.lineTo(0, H);
-    ctx.closePath();
-    const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, 'rgba(212,175,55,.28)');
-    grad.addColorStop(1, 'rgba(212,175,55,0)');
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    if (step < total) requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
+function subCard(s, isActive){
+  return `<div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div><h2>${esc(s.package)} package ${isActive?'':'<span class="tag done" style="margin-left:8px">Completed</span>'}</h2>
+      <p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p></div>
+      <span class="tag ${s.stopped?'done':'active'}">${s.stopped?'Trading stopped · 3x done':'Trading active'}</span>
+    </div>
+    <div class="grid g4" style="margin-top:16px">
+      <div class="stat"><small>Total paid</small><b>${fmt(s.amount)}</b></div>
+      <div class="stat"><small>Subscription 30%</small><b>${fmt(s.fee)}</b></div>
+      <div class="stat"><small>Trading 70%</small><b>${fmt(s.trading)}</b></div>
+      <div class="stat"><small>One time bonus 5%</small><b>${fmt(s.bonus)}</b></div>
+    </div>
+    <h3>Progress to 3x target</h3>
+    <div class="progress ${s.stopped?'complete':''}"><i style="width:${s.progress}%"></i></div>
+    <div class="prow"><span>Your profit so far: <b style="color:var(--gold2)">${fmt(s.earned)}</b></span><span>Target ${fmt(s.target)} · ${s.progress}%</span></div>
+    <div class="prow"><span>${s.stopped?'Target reached. Trading is stopped.': 'Left to reach 3x: ' + fmt(s.remaining)}</span><span>${s.tradeCount} trade${s.tradeCount===1?'':'s'}</span></div>
+    <h3>Split of this account</h3>
+    <div class="grid g4">
+      <div class="stat up"><small>Your share 70%</small><b>${fmt(s.earned)}</b></div>
+      <div class="stat"><small>Company 20%</small><b>${fmt(s.company)}</b></div>
+      <div class="stat"><small>Referral 10%</small><b>${fmt(s.referral)}</b></div>
+      <div class="stat ${s.lossDays?'down':''}"><small>Loss days</small><b>${s.lossDays}</b></div>
+    </div>
+  </div>`;
+}
+function drawSpark(d){
+  const cv = document.getElementById('spark'); if(!cv) return;
+  const ctx = cv.getContext('2d'); const dpr = window.devicePixelRatio||1;
+  const W = cv.clientWidth, H = 110; cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  const trades = [...d.trades].reverse(); const points=[0]; let acc=0;
+  trades.forEach(t=>{acc+=t.customer;points.push(acc);}); if(points.length<2) points.push(0);
+  const max = Math.max(...points,1); let step=0; const total=points.length;
+  function frame(){ step=Math.min(total, step+Math.max(0.08,total/70)); ctx.clearRect(0,0,W,H);
+    ctx.strokeStyle='rgba(212,175,55,.1)'; for(let g=0;g<3;g++){const y=(H/3)*g+.5;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    const n=Math.max(2,Math.floor(step)); ctx.beginPath();
+    for(let i=0;i<n;i++){const x=(W/(total-1))*i; const y=H-8-(points[i]/max)*(H-20); i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
+    ctx.strokeStyle='#f3d98a'; ctx.lineWidth=2; ctx.stroke();
+    ctx.lineTo((W/(total-1))*(n-1),H); ctx.lineTo(0,H); ctx.closePath();
+    const grad=ctx.createLinearGradient(0,0,0,H); grad.addColorStop(0,'rgba(212,175,55,.28)'); grad.addColorStop(1,'rgba(212,175,55,0)'); ctx.fillStyle=grad; ctx.fill();
+    if(step<total) requestAnimationFrame(frame);
+  } requestAnimationFrame(frame);
 }
 
-fetch('/api/user/me')
-  .then(r => { if (r.status === 401) location.href = '/login'; return r.json(); })
-  .then(d => { if (d.user) render(d); })
-  .catch(() => { app.innerHTML = '<div class="panel"><p class="hint">Could not load your account. Reload the page.</p></div>'; });
+// Wallet
+async function loadWallet(){
+  const res = await fetch('/api/wallet'); if(res.status===401){location.href='/login';return;}
+  const d = await res.json();
+  const el = document.getElementById('wallet');
+  el.innerHTML = `
+    <div class="panel">
+      <h2>Demo Wallet <span class="tag none">DEMO MODE</span></h2>
+      <p class="hint">Simulated funds only. No real money.</p>
+      <div class="grid g4">
+        <div class="stat gold"><small>Total balance</small><b>${fmt(d.balance)}</b></div>
+        <div class="stat"><small>Locked</small><b>${fmt(d.locked)}</b></div>
+        <div class="stat up"><small>Available</small><b>${fmt(d.available)}</b></div>
+        <div class="stat"><small>Ledger entries</small><b>${d.ledger.length}</b></div>
+      </div>
+      <h3>Request demo deposit</h3>
+      <form id="depForm" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+        <div><label>Amount (₹)</label><input id="depAmt" type="number" min="100" value="1000"></div>
+        <div><label>Note (optional)</label><input id="depNote" placeholder="demo deposit"></div>
+        <button class="btn gold" type="submit">Request deposit</button>
+      </form>
+      <h3>Request demo withdrawal</h3>
+      <form id="wdForm" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+        <div><label>Amount (₹)</label><input id="wdAmt" type="number" min="100" value="500"></div>
+        <div><label>Note (optional)</label><input id="wdNote" placeholder="demo withdrawal"></div>
+        <button class="btn" type="submit">Request withdrawal</button>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>Deposit requests</h2>
+      <div class="tablebox"><table><thead><tr><th>Ref</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>
+        ${d.deposits.map(x=>`<tr><td>${esc(x.reference_id)}</td><td>${fmt(x.amount)}</td><td><span class="tag ${x.status==='approved'?'active':x.status==='rejected'?'none':'done'}">${x.status}</span></td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">No deposits yet</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="panel">
+      <h2>Withdrawal requests</h2>
+      <div class="tablebox"><table><thead><tr><th>Ref</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>
+        ${d.withdrawals.map(x=>`<tr><td>${esc(x.reference_id)}</td><td>${fmt(x.amount)}</td><td><span class="tag ${x.status==='approved'?'active':x.status==='rejected'?'none':'done'}">${x.status}</span></td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">No withdrawals yet</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="panel">
+      <h2>Ledger (immutable)</h2>
+      <div class="tablebox"><table><thead><tr><th>Type</th><th>Amount</th><th>Balance after</th><th>Date</th></tr></thead><tbody>
+        ${d.ledger.map(x=>`<tr><td>${esc(x.type)}</td><td style="color:${x.amount>=0?'var(--up)':'var(--down)'}">${fmt(x.amount)}</td><td>${fmt(x.balance_after)}</td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">No entries yet</td></tr>'}
+      </tbody></table></div>
+    </div>`;
+  document.getElementById('depForm').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const res = await fetch('/api/wallet/deposit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({amount:Number($('depAmt').value), note:$('depNote').value})});
+    const out = await res.json();
+    if(!res.ok) return say(out.error,'err');
+    say('Demo deposit requested: '+out.reference,'ok'); loadWallet();
+  });
+  document.getElementById('wdForm').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const res = await fetch('/api/wallet/withdraw',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({amount:Number($('wdAmt').value), note:$('wdNote').value})});
+    const out = await res.json();
+    if(!res.ok) return say(out.error,'err');
+    say('Demo withdrawal requested: '+out.reference,'ok'); loadWallet();
+  });
+}
+
+// Referral
+async function loadReferral(){
+  const res = await fetch('/api/referral'); if(res.status===401){location.href='/login';return;}
+  const d = await res.json();
+  const el = document.getElementById('referral');
+  el.innerHTML = `
+    <div class="panel">
+      <h2>Referral <span class="tag none">DEMO MODE</span></h2>
+      <p class="hint">Share your code or link. Demo commissions only.</p>
+      <div class="grid g4">
+        <div class="stat gold"><small>Your code</small><b style="font-size:1rem">${esc(d.code)}</b></div>
+        <div class="stat"><small>Referrals</small><b>${d.count}</b></div>
+        <div class="stat up"><small>Commission total</small><b>${fmt(d.commissionTotal)}</b></div>
+        <div class="stat"><small>Commission count</small><b>${d.commissionCount}</b></div>
+      </div>
+      <h3>Your referral link</h3>
+      <p class="hint">${esc(d.link)}</p>
+      <button class="btn sm" onclick="navigator.clipboard.writeText('${esc(d.link)}');say('Link copied','ok')">Copy link</button>
+      <h3>Referred by</h3>
+      <p class="hint">${d.referredBy ? esc(d.referredBy.referrer_name||'') + ' (code used)' : 'None'}</p>
+    </div>
+    <div class="panel">
+      <h2>Your referrals</h2>
+      <div class="tablebox"><table><thead><tr><th>Referee</th><th>Date</th></tr></thead><tbody>
+        ${d.referrals.map(x=>`<tr><td>${esc(x.referee_name||x.referee_id)}</td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="2" class="hint">No referrals yet</td></tr>'}
+      </tbody></table></div>
+    </div>`;
+}
+
+// Support
+async function loadSupport(){
+  const res = await fetch('/api/support/tickets'); if(res.status===401){location.href='/login';return;}
+  const d = await res.json();
+  const el = document.getElementById('support');
+  el.innerHTML = `
+    <div class="panel">
+      <h2>Support tickets</h2>
+      <form id="newTicket" style="display:grid;gap:10px">
+        <div><label>Subject</label><input id="tSub" placeholder="Subject"></div>
+        <div><label>Category</label><select id="tCat"><option value="general">General</option><option value="wallet">Wallet</option><option value="package">Package</option><option value="kyc">KYC</option></select></div>
+        <div><label>Message</label><textarea id="tMsg" rows="4" style="width:100%;background:#0a1322;border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:11px 13px;font-family:inherit"></textarea></div>
+        <button class="btn gold" type="submit">Create ticket</button>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>Your tickets</h2>
+      <div id="ticketList">${d.tickets.map(t=>`<div class="stat" style="cursor:pointer;margin-bottom:8px" onclick="openTicket(${t.id})"><small>#${t.id} · ${esc(t.category)} · ${esc(t.status)}</small><b style="font-size:.9rem">${esc(t.subject)}</b></div>`).join('')||'<p class="hint">No tickets yet</p>'}</div>
+      <div id="ticketDetail"></div>
+    </div>`;
+  document.getElementById('newTicket').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const res = await fetch('/api/support/tickets',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({subject:$('tSub').value, category:$('tCat').value, message:$('tMsg').value})});
+    const out = await res.json();
+    if(!res.ok) return say(out.error,'err');
+    say('Ticket created #'+out.id,'ok'); loadSupport();
+  });
+}
+async function openTicket(id){
+  const res = await fetch('/api/support/tickets/'+id+'/messages');
+  const d = await res.json();
+  const el = document.getElementById('ticketDetail');
+  el.innerHTML = `
+    <h3>Ticket #${id}</h3>
+    <div class="tablebox" style="padding:12px;margin-bottom:10px">${d.messages.map(m=>`<div style="margin-bottom:10px"><b>${esc(m.sender_role)}</b> <small>${dmy(m.created_at)}</small><div>${esc(m.body)}</div></div>`).join('')}</div>
+    <form id="replyForm" style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
+      <div><label>Reply</label><input id="replyMsg" placeholder="Your reply"></div>
+      <button class="btn gold" type="submit">Send</button>
+    </form>`;
+  document.getElementById('replyForm').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const r = await fetch('/api/support/tickets/'+id+'/reply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:$('replyMsg').value})});
+    const out = await r.json();
+    if(!r.ok) return say(out.error,'err');
+    say('Reply sent','ok'); openTicket(id);
+  });
+}
+
+// KYC
+async function loadKyc(){
+  const res = await fetch('/api/kyc'); if(res.status===401){location.href='/login';return;}
+  const d = await res.json();
+  const k = d.kyc;
+  const el = document.getElementById('kyc');
+  el.innerHTML = `
+    <div class="panel">
+      <h2>KYC <span class="tag none">DEMO INTERFACE</span></h2>
+      <p class="hint">No real documents stored. Demo metadata only.</p>
+      ${k ? `<p class="hint">Status: <b>${esc(k.status)}</b>${k.note?' · '+esc(k.note):''}</p>` : ''}
+      <form id="kycForm" style="display:grid;gap:10px">
+        <div><label>Full name</label><input id="kName" value="${esc(k?k.full_name:'')}" placeholder="Full name"></div>
+        <div><label>Address</label><input id="kAddr" value="${esc(k?k.address:'')}" placeholder="Address"></div>
+        <div><label>Document type</label><select id="kDoc"><option value="Aadhaar">Aadhaar</option><option value="PAN">PAN</option><option value="Passport">Passport</option></select></div>
+        <div><label>Document name (optional)</label><input id="kDocName" value="${esc(k?k.document_name||'':'')}" placeholder="file name"></div>
+        <button class="btn gold" type="submit">${k?'Resubmit':'Submit'} KYC</button>
+      </form>
+    </div>`;
+  if(k) document.getElementById('kDoc').value = k.document_type;
+  document.getElementById('kycForm').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const res = await fetch('/api/kyc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fullName:$('kName').value, address:$('kAddr').value, documentType:$('kDoc').value, documentName:$('kDocName').value})});
+    const out = await res.json();
+    if(!res.ok) return say(out.error,'err');
+    say('KYC submitted','ok'); loadKyc();
+  });
+}
+
+// Profile
+async function loadProfile(){
+  const res = await fetch('/api/profile'); if(res.status===401){location.href='/login';return;}
+  const d = await res.json();
+  const u = d.user; const p = d.profile||{};
+  const el = document.getElementById('profile');
+  el.innerHTML = `
+    <div class="panel">
+      <h2>Profile</h2>
+      <form id="profForm" style="display:grid;gap:10px">
+        <div><label>Full name</label><input id="pName" value="${esc(u?u.name:'')}"></div>
+        <div><label>Address</label><input id="pAddr" value="${esc(p.address||'')}" placeholder="Address"></div>
+        <div><label>Email</label><input value="${esc(u?u.email:'')}" disabled></div>
+        <div><label>Mobile</label><input value="${esc(u?u.mobile:'')}" disabled></div>
+        <button class="btn gold" type="submit">Save profile</button>
+      </form>
+    </div>`;
+  document.getElementById('profForm').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const r = await fetch('/api/profile',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fullName:$('pName').value, address:$('pAddr').value})});
+    const out = await r.json();
+    if(!r.ok) return say(out.error,'err');
+    say('Profile saved','ok'); loadOverview();
+  });
+}
+
+// Notifications
+async function loadNotifications(){
+  const res = await fetch('/api/notifications'); if(res.status===401){location.href='/login';return;}
+  const d = await res.json();
+  const el = document.getElementById('notifications');
+  el.innerHTML = `
+    <div class="panel">
+      <h2>Notifications</h2>
+      <button class="btn sm" onclick="markAllRead()">Mark all read</button>
+      <div style="margin-top:12px">${d.notifications.map(n=>`<div class="stat" style="margin-bottom:8px"><small>${esc(n.type)} · ${dmy(n.created_at)} ${n.read?'':'· UNREAD'}</small><b style="font-size:.9rem">${esc(n.title)}</b><div style="font-size:.8rem;color:var(--mute)">${esc(n.body)}</div></div>`).join('')||'<p class="hint">No notifications</p>'}</div>
+    </div>`;
+}
+async function markAllRead(){ await fetch('/api/notifications/read',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({})}); say('Marked read','ok'); loadNotifications(); }
+
+fetch('/api/user/me').then(r=>{ if(r.status===401) location.href='/login'; return r.json(); }).then(d=>{ if(d.user){ currentUser=d.user; currentData=d; document.getElementById('who').innerHTML=`<b>${d.user.name}</b>+91 ${d.user.mobile}`; renderOverview(d);} }).catch(()=>{ document.getElementById('overview').innerHTML='<div class="panel"><p class="hint">Could not load account.</p></div>'; });
+
+// sparkline helper kept
 </script>
 </body>
 </html>

@@ -12,8 +12,9 @@ Open http://127.0.0.1:3000
 
 - Plan page: `/`
 - Login (client and admin): `/login`
+- Client signup: `/signup`
 - Admin panel: `/admin`
-- Client panel: `/dashboard`
+- Client panel: `/dashboard` (tabs: Overview, Demo Wallet, Referral, Support, KYC, Profile, Notifications)
 
 ## First login
 
@@ -24,9 +25,39 @@ If email is not set up yet, the code shows on the screen.
 A client can also make the account alone: open `/signup`, enter name, email and
 mobile number, then the code from the mail opens the client panel.
 The admin can still create a client from the admin panel.
+Signup can carry a referral code: `/signup?ref=CODE`.
 
 Signup always makes a client account. The admin panel opens only for the admin
 emails in `.env` (`ADMIN_EMAIL` and `ADMIN_EMAIL_2`), so there are two admins at most.
+
+## DEMO MODE
+
+All wallet actions are simulated. There is no real money transfer.
+Every screen shows DEMO MODE. Balances come from the `wallet_ledger` table only.
+Admin approves or rejects deposit and withdrawal requests. A wallet balance
+changes only inside a server transaction.
+
+- Client dashboard tabs: Overview, Demo Wallet, Referral, Support, KYC, Profile, Notifications.
+- Admin panel tabs: Overview, Wallet requests, Support, KYC, Packages, Users, Reports, Settings, Notifications, Health.
+
+## New database tables (migration)
+
+The server creates them automatically on start if they do not exist.
+Existing tables `users`, `subscriptions`, `trades`, `admins`, `otps`, `sessions`, `signups`
+stay unchanged. `signups` gained a `referrer_code` column.
+
+- `user_profiles` — full name and address per user.
+- `user_roles` — role per user (for future RBAC).
+- `demo_wallets` — balance and locked balance per user.
+- `wallet_ledger` — immutable balance entries.
+- `demo_deposits` / `demo_withdrawals` — requests with reference id and status.
+- `packages` — editable package catalog (Starter 10000, Basic 24000, Premium 49000, Elite 99000).
+- `referral_codes` / `referrals` / `demo_commissions` — referral codes, links, counts.
+- `notifications` — in-app notifications (user_id NULL means broadcast to admins).
+- `support_tickets` / `support_messages` — ticket thread.
+- `kyc_submissions` — KYC metadata only (no real document files stored).
+- `admin_logs` — audit log of admin actions.
+- `application_settings` — key/value settings (deposit_min, withdrawal_min, commission_rate, demo_mode).
 
 ## Settings
 

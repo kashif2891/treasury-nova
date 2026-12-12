@@ -6,6 +6,13 @@
 <title>Admin — TREASURY NOVA</title>
 <link rel="icon" type="image/png" href="/logo-icon.png?v=5">
 <link rel="stylesheet" href="/app.css">
+<style>
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.tab{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--navy2);color:var(--mute);cursor:pointer;font-size:.78rem;font-weight:600}
+.tab.active{color:var(--gold2);border-color:var(--gold);background:rgba(212,175,55,.1)}
+.section{display:none}
+.section.active{display:block}
+</style>
 </head>
 <body>
 
@@ -24,156 +31,171 @@
 
 <main class="wrap">
   <div class="msg" id="msg"></div>
-
-  <div class="grid g4" id="stats" style="margin-bottom:18px"></div>
-
-  <div class="grid g2">
-    <div class="panel">
-      <h2>New client</h2>
-      <p class="hint">Create the account first. The client then logs in with a code sent to this email.</p>
-      <form id="f-user">
-        <div class="field"><label>Client name</label><input id="u-name" placeholder="Full name"></div>
-        <div class="field"><label>Mobile number</label><input id="u-mobile" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
-        <div class="field"><label>Client email (login code goes here)</label><input id="u-email" type="email" placeholder="client@gmail.com"></div>
-        <button class="btn gold block" type="submit">Create client</button>
-      </form>
-    </div>
-
-    <div class="panel">
-      <h2>How the money moves</h2>
-      <p class="hint">Rules the panel applies automatically</p>
-      <div class="grid" style="gap:10px;font-size:.84rem">
-        <div class="stat"><small>Subscription fee</small><b style="font-size:.95rem">30% of the amount (company keeps it)</b></div>
-        <div class="stat"><small>Trading capital</small><b style="font-size:.95rem">70% of the amount</b></div>
-        <div class="stat"><small>One time bonus</small><b style="font-size:.95rem">5% of trading capital</b></div>
-        <div class="stat"><small>3x target</small><b style="font-size:.95rem">Trading capital × 3 · then trading stops</b></div>
-        <div class="stat"><small>Profit split</small><b style="font-size:.95rem">Client 70% · Company 20% · Referral 10%</b></div>
-      </div>
-    </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="wallet">Wallet requests</button>
+    <button class="tab" data-tab="support">Support</button>
+    <button class="tab" data-tab="kyc">KYC</button>
+    <button class="tab" data-tab="packages">Packages</button>
+    <button class="tab" data-tab="users">Users</button>
+    <button class="tab" data-tab="reports">Reports</button>
+    <button class="tab" data-tab="settings">Settings</button>
+    <button class="tab" data-tab="notifications">Notifications</button>
+    <button class="tab" data-tab="health">Health</button>
   </div>
 
-  <div class="panel">
-    <h2>Clients</h2>
-    <p class="hint">Click a row to open the client and post results</p>
-    <div id="users"></div>
-  </div>
-
-  <div id="detail"></div>
+  <div id="overview" class="section active"></div>
+  <div id="wallet" class="section"></div>
+  <div id="support" class="section"></div>
+  <div id="kyc" class="section"></div>
+  <div id="packages" class="section"></div>
+  <div id="users" class="section"></div>
+  <div id="reports" class="section"></div>
+  <div id="settings" class="section"></div>
+  <div id="notifications" class="section"></div>
+  <div id="health" class="section"></div>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const dmy = (ts) => (ts ? new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+function say(text, type) { const m = $('msg'); m.className = 'msg show ' + (type || 'ok'); m.textContent = text; clearTimeout(m._t); m._t = setTimeout(() => { m.className = 'msg'; }, 5000); }
+function esc(s){ return String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 let state = null;
 let selected = null;
 
-function say(text, type) {
-  const m = $('msg');
-  m.className = 'msg show ' + (type || 'ok');
-  m.textContent = text;
-  clearTimeout(m._t);
-  m._t = setTimeout(() => { m.className = 'msg'; }, 5000);
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');
+  document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+  document.getElementById(t.dataset.tab).classList.add('active');
+  loadTab(t.dataset.tab);
+}));
+function loadTab(tab){
+  if(tab==='overview') loadOverview();
+  if(tab==='wallet') loadWalletReqs();
+  if(tab==='support') loadSupportAdmin();
+  if(tab==='kyc') loadKycAdmin();
+  if(tab==='packages') loadPackagesAdmin();
+  if(tab==='users') loadUsersAdmin();
+  if(tab==='reports') loadReports();
+  if(tab==='settings') loadSettings();
+  if(tab==='notifications') loadNotifsAdmin();
+  if(tab==='health') loadHealth();
 }
 
-async function load() {
+async function load() { // initial
   const res = await fetch('/api/admin/overview');
   if (res.status === 401) { location.href = '/login'; return; }
   state = await res.json();
   $('who').innerHTML = `<b>${state.admin.name}</b>+91 ${state.admin.mobile}`;
-  renderStats();
-  renderUsers();
-  renderDetail();
+  renderOverview();
 }
-
-function renderStats() {
+function renderOverview(){
   const s = state.stats;
-  $('stats').innerHTML = `
-    <div class="stat"><small>Clients</small><b>${s.users}</b></div>
-    <div class="stat up"><small>Active trading</small><b>${s.active}</b></div>
-    <div class="stat gold"><small>Total invested</small><b>${fmt(s.invested)}</b></div>
-    <div class="stat"><small>Company earnings</small><b>${fmt(s.company)}</b></div>`;
+  document.getElementById('overview').innerHTML = `
+    <div class="grid g4" style="margin-bottom:18px">
+      <div class="stat"><small>Clients</small><b>${s.users}</b></div>
+      <div class="stat up"><small>Active trading</small><b>${s.active}</b></div>
+      <div class="stat gold"><small>Total invested</small><b>${fmt(s.invested)}</b></div>
+      <div class="stat"><small>Company earnings</small><b>${fmt(s.company)}</b></div>
+    </div>
+    <div class="grid g2">
+      <div class="panel">
+        <h2>New client</h2>
+        <p class="hint">Create the account first. The client then logs in with a code sent to this email.</p>
+        <form id="f-user">
+          <div class="field"><label>Client name</label><input id="u-name" placeholder="Full name"></div>
+          <div class="field"><label>Mobile number</label><input id="u-mobile" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
+          <div class="field"><label>Client email (login code goes here)</label><input id="u-email" type="email" placeholder="client@gmail.com"></div>
+          <button class="btn gold block" type="submit">Create client</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>How the money moves</h2>
+        <p class="hint">Rules the panel applies automatically</p>
+        <div class="grid" style="gap:10px;font-size:.84rem">
+          <div class="stat"><small>Subscription fee</small><b style="font-size:.95rem">30% of the amount (company keeps it)</b></div>
+          <div class="stat"><small>Trading capital</small><b style="font-size:.95rem">70% of the amount</b></div>
+          <div class="stat"><small>One time bonus</small><b style="font-size:.95rem">5% of trading capital</b></div>
+          <div class="stat"><small>3x target</small><b style="font-size:.95rem">Trading capital × 3 · then trading stops</b></div>
+          <div class="stat"><small>Profit split</small><b style="font-size:.95rem">Client 70% · Company 20% · Referral 10%</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Clients</h2>
+      <p class="hint">Click a row to open the client and post results</p>
+      <div id="users"></div>
+    </div>
+    <div id="detail"></div>`;
+  renderUsers();
+  bindOverviewForms();
 }
-
-function renderUsers() {
-  if (!state.users.length) {
-    $('users').innerHTML = '<p class="hint">No clients yet. Create the first one above.</p>';
-    return;
-  }
-  $('users').innerHTML = `
-    <div class="tablebox"><table>
-      <thead><tr><th>Client</th><th>Mobile</th><th>Email</th><th>Package</th><th>Trading</th><th>Client profit</th><th>3x progress</th><th>Status</th></tr></thead>
-      <tbody>${state.users.map(u => `
-        <tr class="click ${selected === u.id ? 'sel' : ''}" data-id="${u.id}">
-          <td><b>${u.name}</b></td>
-          <td>+91 ${u.mobile}</td>
-          <td>${u.email || '<span class="tag none">no email</span>'}</td>
-          <td>${u.package}</td>
-          <td>${u.trading ? fmt(u.trading) : '—'}</td>
-          <td style="color:var(--gold2)">${fmt(u.earned)}</td>
-          <td>${u.target ? u.progress + '%' : '—'}</td>
-          <td><span class="tag ${u.status === 'active' ? 'active' : u.status === 'completed' ? 'done' : 'none'}">${u.status}</span></td>
-        </tr>`).join('')}
-      </tbody></table></div>`;
-  document.querySelectorAll('tr.click').forEach(tr => {
-    tr.addEventListener('click', () => { selected = Number(tr.dataset.id); renderUsers(); renderDetail(); });
+function renderUsers(){
+  if(!state.users.length){ $('users').innerHTML='<p class="hint">No clients yet. Create the first one above.</p>'; return; }
+  $('users').innerHTML = `<div class="tablebox"><table>
+    <thead><tr><th>Client</th><th>Mobile</th><th>Email</th><th>Package</th><th>Trading</th><th>Client profit</th><th>3x progress</th><th>Status</th></tr></thead>
+    <tbody>${state.users.map(u=>`<tr class="click ${selected===u.id?'sel':''}" data-id="${u.id}">
+      <td><b>${esc(u.name)}</b></td><td>+91 ${u.mobile}</td><td>${u.email||'<span class="tag none">no email</span>'}</td>
+      <td>${u.package}</td><td>${u.trading?fmt(u.trading):'—'}</td><td style="color:var(--gold2)">${fmt(u.earned)}</td>
+      <td>${u.target?u.progress+'%':'—'}</td><td><span class="tag ${u.status==='active'?'active':u.status==='completed'?'done':'none'}">${u.status}</span></td>
+    </tr>`).join('')}</tbody></table></div>`;
+  document.querySelectorAll('tr.click').forEach(tr=>tr.addEventListener('click',()=>{selected=Number(tr.dataset.id);renderUsers();renderDetail();}));
+}
+function bindOverviewForms(){
+  $('f-user').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/admin/users',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:$('u-name').value,mobile:$('u-mobile').value,email:$('u-email').value})});
+      const data = await res.json();
+      if(!res.ok) throw new Error(data.error);
+      say('Client created. They can login with the code sent to their email.','ok');
+      $('u-name').value='';$('u-mobile').value='';$('u-email').value='';
+      await reloadOverview();
+    } catch(err){ say(err.message,'err'); }
   });
 }
+async function reloadOverview(){ const res=await fetch('/api/admin/overview'); state=await res.json(); renderOverview(); if(selected) renderDetail(); }
 
-function subBlock(u, s) {
-  return `
-    <div class="panel">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-        <div>
-          <h2>${s.package} · ${fmt(s.amount)}</h2>
-          <p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p>
-        </div>
-        <span class="tag ${s.stopped ? 'done' : 'active'}">${s.stopped ? 'Trading stopped · 3x done' : 'Active'}</span>
-      </div>
-
-      <div class="grid g4" style="margin-top:14px">
-        <div class="stat"><small>Subscription 30%</small><b>${fmt(s.fee)}</b></div>
-        <div class="stat"><small>Trading 70%</small><b>${fmt(s.trading)}</b></div>
-        <div class="stat"><small>Client profit</small><b>${fmt(s.earned)}</b></div>
-        <div class="stat gold"><small>3x target</small><b>${fmt(s.target)}</b></div>
-      </div>
-
-      <div class="progress ${s.stopped ? 'complete' : ''}"><i style="width:${s.progress}%"></i></div>
-      <div class="prow"><span>${s.stopped ? '3x reached. Client is out.' : 'Left to 3x: ' + fmt(s.remaining)}</span><span>${s.progress}%</span></div>
-
-      <div class="grid g4" style="margin-top:14px">
-        <div class="stat"><small>Company 20%</small><b>${fmt(s.company)}</b></div>
-        <div class="stat"><small>Referral 10%</small><b>${fmt(s.referral)}</b></div>
-        <div class="stat"><small>Loss days</small><b>${s.lossDays}</b></div>
-        <div class="stat"><small>Bonus 5%</small><b>${fmt(s.bonus)} ${s.bonusPaid ? '<span class="tag done">paid</span>' : '<span class="tag none">pending</span>'}</b></div>
-      </div>
-
-      ${s.stopped ? '' : `
-      <h3>Post today's result</h3>
-      <form class="trade-form" data-sub="${s.id}" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
-        <div><label>Date</label><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}"></div>
-        <div><label>Profit or loss (₹, minus for loss)</label><input name="pnl" inputmode="decimal" placeholder="e.g. 250 or -120"></div>
-        <button class="btn gold" type="submit">Add</button>
-      </form>`}
-
-      ${!s.bonusPaid && !s.stopped ? `<button class="btn sm" data-bonus="${s.id}" style="margin-top:12px">Release 5% bonus (${fmt(s.bonus)})</button>` : ''}
-    </div>`;
+function subBlock(u,s){
+  return `<div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div><h2>${esc(s.package)} · ${fmt(s.amount)}</h2><p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p></div>
+      <span class="tag ${s.stopped?'done':'active'}">${s.stopped?'Trading stopped · 3x done':'Active'}</span>
+    </div>
+    <div class="grid g4" style="margin-top:14px">
+      <div class="stat"><small>Subscription 30%</small><b>${fmt(s.fee)}</b></div>
+      <div class="stat"><small>Trading 70%</small><b>${fmt(s.trading)}</b></div>
+      <div class="stat"><small>Client profit</small><b>${fmt(s.earned)}</b></div>
+      <div class="stat gold"><small>3x target</small><b>${fmt(s.target)}</b></div>
+    </div>
+    <div class="progress ${s.stopped?'complete':''}"><i style="width:${s.progress}%"></i></div>
+    <div class="prow"><span>${s.stopped?'3x reached. Client is out.':'Left to 3x: '+fmt(s.remaining)}</span><span>${s.progress}%</span></div>
+    <div class="grid g4" style="margin-top:14px">
+      <div class="stat"><small>Company 20%</small><b>${fmt(s.company)}</b></div>
+      <div class="stat"><small>Referral 10%</small><b>${fmt(s.referral)}</b></div>
+      <div class="stat"><small>Loss days</small><b>${s.lossDays}</b></div>
+      <div class="stat"><small>Bonus 5%</small><b>${fmt(s.bonus)} ${s.bonusPaid?'<span class="tag done">paid</span>':'<span class="tag none">pending</span>'}</b></div>
+    </div>
+    ${s.stopped?'':`<h3>Post today's result</h3>
+    <form class="trade-form" data-sub="${s.id}" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+      <div><label>Date</label><input type="date" name="date" value="${new Date().toISOString().slice(0,10)}"></div>
+      <div><label>Profit or loss (₹, minus for loss)</label><input name="pnl" inputmode="decimal" placeholder="e.g. 250 or -120"></div>
+      <button class="btn gold" type="submit">Add</button>
+    </form>`}
+    ${!s.bonusPaid && !s.stopped?`<button class="btn sm" data-bonus="${s.id}" style="margin-top:12px">Release 5% bonus (${fmt(s.bonus)})</button>`:''}
+  </div>`;
 }
-
-function renderDetail() {
-  const box = $('detail');
-  if (!selected) { box.innerHTML = ''; return; }
-  const u = state.users.find(x => x.id === selected);
-  if (!u) { box.innerHTML = ''; return; }
-
+function renderDetail(){
+  const box = $('detail'); if(!selected){box.innerHTML='';return;}
+  const u = state.users.find(x=>x.id===selected); if(!u){box.innerHTML='';return;}
   box.innerHTML = `
     <div class="panel">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-        <div>
-          <h2>${u.name}</h2>
-          <p class="hint">+91 ${u.mobile} · ${u.email || 'no email'} · joined ${dmy(u.createdAt)}</p>
-        </div>
+        <div><h2>${esc(u.name)}</h2><p class="hint">+91 ${u.mobile} · ${u.email||'no email'} · joined ${dmy(u.createdAt)}</p></div>
         <button class="btn sm" id="closeDetail">Close</button>
       </div>
       <div class="grid g4" style="margin-top:14px">
@@ -182,123 +204,297 @@ function renderDetail() {
         <div class="stat"><small>Company</small><b>${fmt(u.totals.company)}</b></div>
         <div class="stat"><small>Referral</small><b>${fmt(u.totals.referral)}</b></div>
       </div>
-
       <h3>Login email</h3>
       <p class="hint">The login code goes to this address</p>
       <form id="f-email" style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
-        <div><label>Client email</label><input id="u-edit-email" type="email" value="${u.email || ''}" placeholder="client@gmail.com"></div>
+        <div><label>Client email</label><input id="u-edit-email" type="email" value="${u.email||''}" placeholder="client@gmail.com"></div>
         <button class="btn" type="submit">Save email</button>
       </form>
-
+      <h3>Account status</h3>
+      <button class="btn sm ${u.active?'danger':''}" id="toggleStatus">${u.active?'Suspend user':'Activate user'}</button>
       <h3>Add a package</h3>
       <form id="f-sub" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
-        <div><label>Package</label>
-          <select id="pkg">
-            <option value="Starter">Starter · ₹10,000</option>
-            <option value="Silver">Silver · ₹24,000</option>
-            <option value="Gold">Gold · ₹49,000</option>
-            <option value="Platinum">Platinum · ₹99,000</option>
-            <option value="Custom">Custom amount</option>
-          </select>
-        </div>
+        <div><label>Package</label><select id="pkg">
+          <option value="Starter">Starter · ₹10,000</option><option value="Silver">Silver · ₹24,000</option>
+          <option value="Gold">Gold · ₹49,000</option><option value="Platinum">Platinum · ₹99,000</option>
+          <option value="Custom">Custom amount</option></select></div>
         <div><label>Amount (₹)</label><input id="pkg-amount" inputmode="decimal" value="10000"></div>
         <button class="btn gold" type="submit">Add package</button>
       </form>
+      <h3>Demo wallet</h3>
+      <div id="userWallet"></div>
     </div>
-
-    ${u.subscriptions.map(s => subBlock(u, s)).join('') || ''}
-  `;
-
-  $('closeDetail').addEventListener('click', () => { selected = null; renderUsers(); renderDetail(); });
-
-  $('f-email').addEventListener('submit', async (e) => {
+    ${u.subscriptions.map(s=>subBlock(u,s)).join('')||''}`;
+  $('closeDetail').addEventListener('click',()=>{selected=null;renderUsers();renderDetail();});
+  $('f-email').addEventListener('submit', async (e)=>{
     e.preventDefault();
     try {
-      const res = await fetch(`/api/admin/users/${u.id}/email`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: $('u-edit-email').value })
-      });
+      const res = await fetch(`/api/admin/users/${u.id}/email`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:$('u-edit-email').value})});
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      say('Login email saved: ' + data.email, 'ok');
-      await load();
-    } catch (err) { say(err.message, 'err'); }
+      if(!res.ok) throw new Error(data.error);
+      say('Login email saved: '+data.email,'ok'); await reloadOverview();
+    } catch(err){ say(err.message,'err'); }
   });
-
-  $('pkg').addEventListener('change', (e) => {
-    const map = { Starter: 10000, Silver: 24000, Gold: 49000, Platinum: 99000 };
-    if (map[e.target.value]) $('pkg-amount').value = map[e.target.value];
-    else { $('pkg-amount').value = ''; $('pkg-amount').focus(); }
+  $('toggleStatus').addEventListener('click', async ()=>{
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}/status`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({active: !u.active})});
+      const data = await res.json();
+      if(!res.ok) throw new Error(data.error);
+      say('Status updated','ok'); await reloadOverview();
+    } catch(err){ say(err.message,'err'); }
   });
-
-  $('f-sub').addEventListener('submit', async (e) => {
+  $('pkg').addEventListener('change',(e)=>{const map={Starter:10000,Silver:24000,Gold:49000,Platinum:99000}; if(map[e.target.value]) $('pkg-amount').value=map[e.target.value]; else {$('pkg-amount').value='';$('pkg-amount').focus();}});
+  $('f-sub').addEventListener('submit', async (e)=>{
     e.preventDefault();
     try {
-      const res = await fetch(`/api/admin/users/${u.id}/subscription`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ package: $('pkg').value, amount: Number($('pkg-amount').value) })
-      });
+      const res = await fetch(`/api/admin/users/${u.id}/subscription`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({package:$('pkg').value,amount:Number($('pkg-amount').value})});
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      say(`Package added. Trading ${fmt(data.trading)}, 3x target ${fmt(data.target)}.`, 'ok');
-      await load();
-    } catch (err) { say(err.message, 'err'); }
+      if(!res.ok) throw new Error(data.error);
+      say(`Package added. Trading ${fmt(data.trading)}, 3x target ${fmt(data.target)}.`,'ok');
+      await reloadOverview();
+    } catch(err){ say(err.message,'err'); }
   });
-
-  document.querySelectorAll('.trade-form').forEach(f => {
-    f.addEventListener('submit', async (e) => {
+  // load wallet
+  fetch(`/api/admin/users/${u.id}/wallet`).then(r=>r.json()).then(d=>{
+    const el=$('userWallet');
+    if(!el) return;
+    el.innerHTML = `<div class="grid g4"><div class="stat gold"><small>Balance</small><b>${fmt(d.balance)}</b></div><div class="stat"><small>Locked</small><b>${fmt(d.locked)}</b></div><div class="stat up"><small>Available</small><b>${fmt(d.available)}</b></div></div>`;
+  });
+  document.querySelectorAll('.trade-form').forEach(f=>{
+    f.addEventListener('submit', async (e)=>{
       e.preventDefault();
-      const subId = f.dataset.sub;
-      const data = Object.fromEntries(new FormData(f).entries());
+      const subId=f.dataset.sub;
+      const data=Object.fromEntries(new FormData(f).entries());
       try {
-        const res = await fetch(`/api/admin/subs/${subId}/trade`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ date: data.date, pnl: Number(data.pnl) })
-        });
+        const res = await fetch(`/api/admin/subs/${subId}/trade`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({date:data.date,pnl:Number(data.pnl)})});
         const out = await res.json();
-        if (!res.ok) throw new Error(out.error);
-        say(out.after.stopped
-          ? 'Result saved. 3x target reached, trading stopped for this account.'
-          : `Result saved. Client profit now ${fmt(out.after.earned)} of ${fmt(out.after.target)}.`, 'ok');
-        await load();
-      } catch (err) { say(err.message, 'err'); }
+        if(!res.ok) throw new Error(out.error);
+        say(out.after.stopped?'Result saved. 3x target reached, trading stopped for this account.':`Result saved. Client profit now ${fmt(out.after.earned)} of ${fmt(out.after.target)}.`,'ok');
+        await reloadOverview();
+      } catch(err){ say(err.message,'err'); }
     });
   });
-
-  document.querySelectorAll('[data-bonus]').forEach(b => {
-    b.addEventListener('click', async () => {
+  document.querySelectorAll('[data-bonus]').forEach(b=>{
+    b.addEventListener('click', async ()=>{
       try {
-        const res = await fetch(`/api/admin/subs/${b.dataset.bonus}/bonus`, { method: 'POST' });
+        const res = await fetch(`/api/admin/subs/${b.dataset.bonus}/bonus`,{method:'POST'});
         const out = await res.json();
-        if (!res.ok) throw new Error(out.error);
-        say(`Bonus ${fmt(out.bonus)} released to the client.`, 'ok');
-        await load();
-      } catch (err) { say(err.message, 'err'); }
+        if(!res.ok) throw new Error(out.error);
+        say(`Bonus ${fmt(out.bonus)} released to the client.`,'ok');
+        await reloadOverview();
+      } catch(err){ say(err.message,'err'); }
     });
   });
 }
 
-$('f-user').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const res = await fetch('/api/admin/users', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: $('u-name').value, mobile: $('u-mobile').value, email: $('u-email').value })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    say('Client created. They can login with the code sent to their email.', 'ok');
-    $('u-name').value = '';
-    $('u-mobile').value = '';
-    $('u-email').value = '';
-    await load();
-  } catch (err) { say(err.message, 'err'); }
-});
+// Wallet requests tab
+async function loadWalletReqs(){
+  const res = await fetch('/api/admin/wallet/requests'); const d = await res.json();
+  const el = document.getElementById('wallet');
+  el.innerHTML = `
+    <div class="panel">
+      <h2>Pending deposit requests</h2>
+      <div class="tablebox"><table><thead><tr><th>User</th><th>Amount</th><th>Ref</th><th>Status</th><th>Action</th></tr></thead><tbody>
+        ${d.deposits.map(x=>`<tr><td>${esc(x.user_name||x.user_id)}</td><td>${fmt(x.amount)}</td><td>${esc(x.reference_id)}</td><td>${esc(x.status)}</td><td>${x.status==='pending'?`<button class="btn sm" onclick="approveDep(${x.id})">Approve</button> <button class="btn sm danger" onclick="rejectDep(${x.id})">Reject</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="hint">No deposits</td></tr>'}
+      </tbody></table></div>
+    </div>
+    <div class="panel">
+      <h2>Pending withdrawal requests</h2>
+      <div class="tablebox"><table><thead><tr><th>User</th><th>Amount</th><th>Ref</th><th>Status</th><th>Action</th></tr></thead><tbody>
+        ${d.withdrawals.map(x=>`<tr><td>${esc(x.user_name||x.user_id)}</td><td>${fmt(x.amount)}</td><td>${esc(x.reference_id)}</td><td>${esc(x.status)}</td><td>${x.status==='pending'?`<button class="btn sm" onclick="approveWd(${x.id})">Approve</button> <button class="btn sm danger" onclick="rejectWd(${x.id})">Reject</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="hint">No withdrawals</td></tr>'}
+      </tbody></table></div>
+    </div>`;
+}
+async function approveDep(id){ const r=await fetch(`/api/admin/deposits/${id}/approve`,{method:'POST'}); const o=await r.json(); if(!r.ok) return say(o.error,'err'); say('Approved','ok'); loadWalletReqs(); }
+async function rejectDep(id){ const r=await fetch(`/api/admin/deposits/${id}/reject`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note:'rejected'})}); const o=await r.json(); if(!r.ok) return say(o.error,'err'); say('Rejected','ok'); loadWalletReqs(); }
+async function approveWd(id){ const r=await fetch(`/api/admin/withdrawals/${id}/approve`,{method:'POST'}); const o=await r.json(); if(!r.ok) return say(o.error,'err'); say('Approved','ok'); loadWalletReqs(); }
+async function rejectWd(id){ const r=await fetch(`/api/admin/withdrawals/${id}/reject`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note:'rejected'})}); const o=await r.json(); if(!r.ok) return say(o.error,'err'); say('Rejected','ok'); loadWalletReqs(); }
 
+// Support admin
+async function loadSupportAdmin(){
+  const res = await fetch('/api/support/tickets'); const d = await res.json();
+  const el = document.getElementById('support');
+  el.innerHTML = `<div class="panel"><h2>Support tickets</h2>
+    ${d.tickets.map(t=>`<div class="stat" style="cursor:pointer;margin-bottom:8px" onclick="openAdminTicket(${t.id})"><small>#${t.id} · ${esc(t.category||'general')} · ${esc(t.status)} · ${esc(t.user_name||t.user_id)}</small><b style="font-size:.9rem">${esc(t.subject)}</b></div>`).join('')||'<p class="hint">No tickets</p>'}
+    <div id="adminTicketDetail"></div>
+  </div>`;
+}
+async function openAdminTicket(id){
+  const res = await fetch('/api/support/tickets/'+id+'/messages'); const d = await res.json();
+  const el = document.getElementById('adminTicketDetail');
+  el.innerHTML = `<h3>Ticket #${id}</h3>
+    <div class="tablebox" style="padding:12px;margin-bottom:10px">${d.messages.map(m=>`<div style="margin-bottom:10px"><b>${esc(m.sender_role)}</b> <small>${dmy(m.created_at)}</small><div>${esc(m.body)}</div></div>`).join('')}</div>
+    <form id="adminReplyForm" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+      <div><label>Reply</label><input id="adminReplyMsg" placeholder="Reply"></div>
+      <div><label>Status</label><select id="adminReplyStatus"><option value="open">Open</option><option value="in_progress">In progress</option><option value="closed">Closed</option></select></div>
+      <button class="btn gold" type="submit">Send</button>
+    </form>`;
+  document.getElementById('adminReplyForm').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const r = await fetch('/api/support/tickets/'+id+'/reply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:$('adminReplyMsg').value, status:$('adminReplyStatus').value})});
+    const out = await r.json();
+    if(!r.ok) return say(out.error,'err');
+    say('Reply sent','ok'); openAdminTicket(id);
+  });
+}
+
+// KYC admin
+async function loadKycAdmin(){
+  const res = await fetch('/api/admin/kyc'); const d = await res.json();
+  const el = document.getElementById('kyc');
+  el.innerHTML = `<div class="panel"><h2>KYC submissions</h2>
+    <div class="tablebox"><table><thead><tr><th>User</th><th>Name</th><th>Doc type</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      ${d.submissions.map(k=>`<tr><td>${esc(k.user_name||k.user_id)}</td><td>${esc(k.full_name)}</td><td>${esc(k.document_type)}</td><td>${esc(k.status)}</td><td>${k.status==='pending'?`<button class="btn sm" onclick="approveKyc(${k.id})">Approve</button> <button class="btn sm danger" onclick="rejectKyc(${k.id})">Reject</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="hint">No submissions</td></tr>'}
+    </tbody></table></div>
+  </div>`;
+}
+async function approveKyc(id){ const r=await fetch(`/api/admin/kyc/${id}/approve`,{method:'POST'}); const o=await r.json(); if(!r.ok) return say(o.error,'err'); say('Approved','ok'); loadKycAdmin(); }
+async function rejectKyc(id){ const r=await fetch(`/api/admin/kyc/${id}/reject`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note:'rejected'})}); const o=await r.json(); if(!r.ok) return say(o.error,'err'); say('Rejected','ok'); loadKycAdmin(); }
+
+// Packages admin
+async function loadPackagesAdmin(){
+  const res = await fetch('/api/admin/packages'); const d = await res.json();
+  const el = document.getElementById('packages');
+  el.innerHTML = `<div class="panel">
+    <h2>Packages</h2>
+    <form id="newPkg" style="display:grid;grid-template-columns:1fr 1fr 1fr 2fr auto;gap:10px;align-items:end">
+      <div><label>Code</label><input id="pkCode" placeholder="Code"></div>
+      <div><label>Name</label><input id="pkName" placeholder="Name"></div>
+      <div><label>Price</label><input id="pkPrice" type="number" placeholder="10000"></div>
+      <div><label>Description</label><input id="pkDesc" placeholder="Description"></div>
+      <button class="btn gold" type="submit">Add</button>
+    </form>
+  </div>
+  <div class="panel">
+    <div class="tablebox"><table><thead><tr><th>Code</th><th>Name</th><th>Price</th><th>Active</th><th>Description</th></tr></thead><tbody>
+      ${d.packages.map(p=>`<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td>${fmt(p.price)}</td><td>${p.active?'Yes':'No'}</td><td>${esc(p.description||'')}</td></tr>`).join('')||'<tr><td colspan="5" class="hint">No packages</td></tr>'}
+    </tbody></table></div>
+  </div>`;
+  document.getElementById('newPkg').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const r = await fetch('/api/admin/packages',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:$('pkCode').value,name:$('pkName').value,price:Number($('pkPrice').value),description:$('pkDesc').value,active:true})});
+    const o = await r.json();
+    if(!r.ok) return say(o.error,'err');
+    say('Package added','ok'); loadPackagesAdmin();
+  });
+}
+
+// Users admin tab (full list)
+async function loadUsersAdmin(){
+  const res = await fetch('/api/admin/users/list'); const d = await res.json();
+  const el = document.getElementById('users');
+  el.innerHTML = `<div class="panel"><h2>All users</h2>
+    <div class="tablebox"><table><thead><tr><th>ID</th><th>Name</th><th>Mobile</th><th>Email</th><th>Active</th></tr></thead><tbody>
+      ${d.users.map(u=>`<tr><td>${u.id}</td><td>${esc(u.name)}</td><td>${u.mobile}</td><td>${esc(u.email||'')}</td><td>${u.active?'Yes':'No'}</td></tr>`).join('')||'<tr><td colspan="5" class="hint">No users</td></tr>'}
+    </tbody></table></div>
+  </div>`;
+}
+
+// Reports
+async function loadReports(){
+  const [u,w,dep,wd,subs] = await Promise.all([
+    fetch('/api/admin/reports/users').then(r=>r.json()),
+    fetch('/api/admin/reports/wallets').then(r=>r.json()),
+    fetch('/api/admin/reports/deposits').then(r=>r.json()),
+    fetch('/api/admin/reports/withdrawals').then(r=>r.json()),
+    fetch('/api/admin/reports/packages').then(r=>r.json()),
+  ]);
+  const el = document.getElementById('reports');
+  el.innerHTML = `<div class="panel">
+    <h2>Reports (simulated figures)</h2>
+    <p class="hint">All financial figures are DEMO simulations.</p>
+    <h3>Users (${u.users.length})</h3>
+    <div class="tablebox"><table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Joined</th></tr></thead><tbody>
+      ${u.users.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}</td><td>${esc(x.email||'')}</td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">None</td></tr>'}
+    </tbody></table></div>
+    <h3>Wallets (${w.wallets.length})</h3>
+    <div class="tablebox"><table><thead><tr><th>User</th><th>Balance</th><th>Locked</th></tr></thead><tbody>
+      ${w.wallets.map(x=>`<tr><td>${esc(x.name||x.user_id)}</td><td>${fmt(x.balance)}</td><td>${fmt(x.locked_balance)}</td></tr>`).join('')||'<tr><td colspan="3" class="hint">None</td></tr>'}
+    </tbody></table></div>
+    <h3>Deposits (${dep.deposits.length})</h3>
+    <div class="tablebox"><table><thead><tr><th>User</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>
+      ${dep.deposits.map(x=>`<tr><td>${x.user_id}</td><td>${fmt(x.amount)}</td><td>${esc(x.status)}</td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">None</td></tr>'}
+    </tbody></table></div>
+    <h3>Withdrawals (${wd.withdrawals.length})</h3>
+    <div class="tablebox"><table><thead><tr><th>User</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>
+      ${wd.withdrawals.map(x=>`<tr><td>${x.user_id}</td><td>${fmt(x.amount)}</td><td>${esc(x.status)}</td><td>${dmy(x.created_at)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">None</td></tr>'}
+    </tbody></table></div>
+    <h3>Subscriptions (${subs.subscriptions.length})</h3>
+    <div class="tablebox"><table><thead><tr><th>ID</th><th>User</th><th>Package</th><th>Amount</th><th>Status</th></tr></thead><tbody>
+      ${subs.subscriptions.map(x=>`<tr><td>${x.id}</td><td>${x.user_id}</td><td>${esc(x.pkg)}</td><td>${fmt(x.amount)}</td><td>${esc(x.status)}</td></tr>`).join('')||'<tr><td colspan="5" class="hint">None</td></tr>'}
+    </tbody></table></div>
+  </div>`;
+}
+
+// Settings
+async function loadSettings(){
+  const res = await fetch('/api/admin/settings'); const d = await res.json();
+  const el = document.getElementById('settings');
+  el.innerHTML = `<div class="panel">
+    <h2>Application settings</h2>
+    <div class="tablebox"><table><thead><tr><th>Key</th><th>Value</th><th></th></tr></thead><tbody>
+      ${d.settings.map(s=>`<tr><td>${esc(s.key)}</td><td><input id="set_${esc(s.key)}" value="${esc(s.value)}" style="max-width:200px"></td><td><button class="btn sm" onclick="saveSetting('${esc(s.key)}')">Save</button></td></tr>`).join('')}
+    </tbody></table></div>
+    <h3>Add setting</h3>
+    <form id="newSet" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+      <div><label>Key</label><input id="setKey"></div>
+      <div><label>Value</label><input id="setVal"></div>
+      <button class="btn gold" type="submit">Add</button>
+    </form>
+    <h3>Admin activity logs</h3>
+    <div id="logs"></div>
+  </div>`;
+  document.getElementById('newSet').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const r = await fetch('/api/admin/settings',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key:$('setKey').value,value:$('setVal').value})});
+    const o = await r.json();
+    if(!r.ok) return say(o.error,'err');
+    say('Saved','ok'); loadSettings();
+  });
+  loadLogs();
+}
+async function saveSetting(key){
+  const val = document.getElementById('set_'+key).value;
+  const r = await fetch('/api/admin/settings',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,value:val})});
+  const o = await r.json();
+  if(!r.ok) return say(o.error,'err');
+  say('Saved','ok');
+}
+async function loadLogs(){
+  const res = await fetch('/api/admin/logs'); const d = await res.json();
+  const el = document.getElementById('logs');
+  el.innerHTML = `<div class="tablebox"><table><thead><tr><th>When</th><th>Action</th><th>Target</th></tr></thead><tbody>
+    ${d.logs.map(l=>`<tr><td>${dmy(l.created_at)}</td><td>${esc(l.action)}</td><td>${esc(l.target_type||'')} ${l.target_id||''}</td></tr>`).join('')||'<tr><td colspan="3" class="hint">No logs</td></tr>'}
+  </tbody></table></div>`;
+}
+
+// Notifications admin
+async function loadNotifsAdmin(){
+  const res = await fetch('/api/notifications'); const d = await res.json();
+  const el = document.getElementById('notifications');
+  el.innerHTML = `<div class="panel"><h2>Notifications</h2>
+    <div>${d.notifications.map(n=>`<div class="stat" style="margin-bottom:8px"><small>${esc(n.type)} · ${dmy(n.created_at)}</small><b style="font-size:.9rem">${esc(n.title)}</b><div style="font-size:.8rem;color:var(--mute)">${esc(n.body)}</div></div>`).join('')||'<p class="hint">No notifications</p>'}</div>
+  </div>`;
+}
+
+// Health
+async function loadHealth(){
+  const res = await fetch('/api/admin/health'); const d = await res.json();
+  const el = document.getElementById('health');
+  el.innerHTML = `<div class="panel"><h2>Database health</h2>
+    <div class="grid g4">
+      <div class="stat ${d.ok?'up':'down'}"><small>Status</small><b>${d.ok?'OK':'ERROR'}</b></div>
+      <div class="stat"><small>Tables</small><b>${d.tables}</b></div>
+      <div class="stat"><small>Demo mode</small><b>${d.demo?'ON':'OFF'}</b></div>
+      <div class="stat"><small>DB path</small><b style="font-size:.7rem">${esc(d.dbPath)}</b></div>
+    </div>
+    <p class="hint">${esc(d.message)}</p>
+    <p class="hint">Admin actions require server-side authorization. All balances are computed from the ledger.</p>
+  </div>`;
+}
+
+// Referral admin summary
+// (included in reports via logs? add quick link)
 load();
 </script>
 </body>
