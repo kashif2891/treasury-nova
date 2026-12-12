@@ -73,6 +73,11 @@ for (const table of ["users", "admins"]) {
   const cols = db.query(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes("email")) db.exec(`ALTER TABLE ${table} ADD COLUMN email TEXT`);
 }
+// login moved from mobile to email: otps keeps the email that asked for the code
+{
+  const cols = db.query("PRAGMA table_info(otps)").all().map((c) => c.name);
+  if (!cols.includes("email")) db.exec("ALTER TABLE otps ADD COLUMN email TEXT");
+}
 
 if (!db.query("SELECT id FROM admins LIMIT 1").get()) {
   db.query("INSERT INTO admins (mobile, name, email, created_at) VALUES (?, ?, ?, ?)").run(
@@ -206,35 +211,7 @@ function userView(user) {
   };
 }
 
-/* ---------------- SMS ---------------- */
-async function sendSms(mobile, code) {
-  const key = process.env.SENT_API_KEY;
-  const templateId = process.env.SENT_TEMPLATE_ID;
-  if (!key || !templateId)
-    return { sent: false, reason: "SMS not connected: set SENT_API_KEY and SENT_TEMPLATE_ID in .env" };
-
-  const param = process.env.SENT_TEMPLATE_PARAM || "code";
-  const sender = process.env.SENT_SENDER;
-
-  try {
-    const res = await fetch("https://api.sent.dm/v3/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "content-type": "application/json" },
-      body: JSON.stringify({
-        to: [`+91${mobile}`],
-        channel: ["sms"],
-        ...(sender ? { channels: { sms: [{ from: [sender] }] } } : {}),
-        template: { id: templateId, parameters: { [param]: code } },
-      }),
-    });
-    const detail = res.ok ? null : (await res.text().catch(() => "")).slice(0, 400);
-    return { sent: res.ok, reason: detail };
-  } catch (e) {
-    return { sent: false, reason: String(e) };
-  }
-}
-
-/* ---------------- OTP delivery: email first, then SMS ---------------- */
+/* ---------------- OTP delivery: email only ---------------- */
 function maskEmail(email) {
   if (!email) return "";
   const [name, domain] = String(email).split("@");
@@ -243,35 +220,33 @@ function maskEmail(email) {
   return `${head}${name.length > 1 ? "***" : ""}@${domain}`;
 }
 
-async function sendOtp(mobile, code) {
-  const admin = db.query("SELECT * FROM admins WHERE mobile = ?").get(mobile);
-  const user = admin ? null : db.query("SELECT * FROM users WHERE mobile = ?").get(mobile);
-  const account = admin || user;
-  const email = account && account.email ? String(account.email).trim() : "";
+async function sendOtp(email, code) {
+  if (!mailConfigured())
+    return {
+      channel: "none",
+      sent: false,
+      reason: "Email is not connected yet. Set GMAIL_USER and GMAIL_APP_PASSWORD in .env",
+      masked: "",
+    };
 
-  let emailResult = { sent: false, reason: email ? "Email is not connected yet" : "This account has no email address" };
-  if (email && mailConfigured()) {
-    emailResult = await sendMail({
-      to: email,
-      subject: "TREASURY NOVA login code",
-      text:
-        `Your TREASURY NOVA login code is ${code}.\n\n` +
-        `It works for 5 minutes. Do not share this code with anyone.\n` +
-        `If you did not ask for this code, ignore this mail.\n`,
-    });
-    if (emailResult.sent) return { channel: "email", sent: true, reason: null, masked: maskEmail(email) };
-  }
+  const result = await sendMail({
+    to: email,
+    subject: "TREASURY NOVA login code",
+    text:
+      `Your TREASURY NOVA login code is ${code}.\n\n` +
+      `It works for 5 minutes. Do not share this code with anyone.\n` +
+      `If you did not ask for this code, ignore this mail.\n`,
+  });
+  if (result.sent) return { channel: "email", sent: true, reason: null, masked: maskEmail(email) };
+  return { channel: "none", sent: false, reason: result.reason || "Email could not be sent", masked: "" };
+}
 
-  const sms = await sendSms(mobile, code);
-  if (sms.sent) return { channel: "sms", sent: true, reason: null, masked: "+91 " + mobile };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-  return {
-    channel: "none",
-    sent: false,
-    reason: emailResult.reason || sms.reason,
-    smsReason: sms.reason,
-    masked: "",
-  };
+function findAccount(email) {
+  const admin = db.query("SELECT * FROM admins WHERE lower(email) = ?").get(email);
+  const user = admin ? null : db.query("SELECT * FROM users WHERE lower(email) = ?").get(email);
+  return { admin, user };
 }
 
 /* ---------------- API ---------------- */
@@ -286,57 +261,58 @@ async function api(req, url) {
 
   /* --- OTP --- */
   if (path === "/api/otp" && method === "POST") {
-    const mobile = String(body.mobile || "").replace(/\D/g, "");
-    if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+    const email = String(body.email || "").trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
 
-    const recent = db.query("SELECT created_at FROM otps WHERE mobile = ? ORDER BY id DESC LIMIT 1").get(mobile);
+    const { admin, user } = findAccount(email);
+    if (!admin && !user)
+      return json({ error: "No account found with this email. Ask the admin to create your account." }, 404);
+    if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
+
+    const recent = db.query("SELECT created_at FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1").get(email);
     if (recent && Date.now() - recent.created_at < 45000)
       return json({ error: "Please wait 45 seconds before you ask for a new OTP" }, 429);
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
-    db.query("INSERT INTO otps (mobile, code, expires_at, created_at) VALUES (?, ?, ?, ?)").run(
-      mobile,
+    db.query("INSERT INTO otps (mobile, email, code, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").run(
+      (admin || user).mobile,
+      email,
       code,
       Date.now() + 5 * 60 * 1000,
       Date.now()
     );
 
-    const otp = await sendOtp(mobile, code);
-    console.log(
-      `[otp] ${mobile} -> ${code}${otp.sent ? ` (${otp.channel} accepted)` : ` (not sent: ${otp.reason})`}`
-    );
+    const otp = await sendOtp(email, code);
+    console.log(`[otp] ${email} -> ${code}${otp.sent ? " (email accepted)" : ` (not sent: ${otp.reason})`}`);
     return json({
       ok: true,
       channel: otp.channel,
       sent: otp.sent,
       emailSent: otp.channel === "email",
-      smsSent: otp.channel === "sms",
       sentTo: otp.masked,
       devCode: otp.sent ? null : code,
-      note: otp.sent
-        ? `Code sent to ${otp.masked}`
-        : "No email or SMS went out, so the code is shown on screen",
+      note: otp.sent ? `Code sent to ${otp.masked}` : "Email did not go out, so the code is shown on screen",
       sendError: otp.reason,
-      smsError: otp.sent ? null : otp.reason,
     });
   }
 
-  if (path === "/api/verify" && method === "POST") {
-    const mobile = String(body.mobile || "").replace(/\D/g, "");
+    if (path === "/api/verify" && method === "POST") {
+    const email = String(body.email || "").trim().toLowerCase();
     const code = String(body.code || "").trim();
+    if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
     const row = db
-      .query("SELECT * FROM otps WHERE mobile = ? AND used = 0 ORDER BY id DESC LIMIT 1")
-      .get(mobile);
+      .query("SELECT * FROM otps WHERE email = ? AND used = 0 ORDER BY id DESC LIMIT 1")
+      .get(email);
+
     if (!row) return json({ error: "Ask for a new OTP" }, 400);
     if (row.expires_at < Date.now()) return json({ error: "OTP expired. Ask for a new one." }, 400);
     if (row.code !== code) return json({ error: "Wrong OTP" }, 400);
 
     db.query("UPDATE otps SET used = 1 WHERE id = ?").run(row.id);
 
-    const admin = db.query("SELECT * FROM admins WHERE mobile = ?").get(mobile);
-    const user = admin ? null : db.query("SELECT * FROM users WHERE mobile = ?").get(mobile);
+    const { admin, user } = findAccount(email);
 
-    if (!admin && !user) return json({ error: "No account found for this mobile. Ask the admin to create your account." }, 403);
+    if (!admin && !user) return json({ error: "No account found with this email. Ask the admin to create your account." }, 403);
     if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
 
     const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");

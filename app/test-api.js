@@ -21,28 +21,28 @@ async function get(path, cookie) {
   return { res, data: await res.json().catch(() => ({})) };
 }
 
-async function login(mobile) {
-  const { data } = await post("/api/otp", { mobile });
+async function login(email) {
+  const { data } = await post("/api/otp", { email });
   await new Promise((r) => setTimeout(r, 0));
-  const v = await post("/api/verify", { mobile, code: data.devCode });
+  const v = await post("/api/verify", { email, code: data.devCode });
   const setCookie = v.res.headers.get("set-cookie") || "";
   const cookie = setCookie.split(";")[0];
   return { ...v, cookie, setCookie };
 }
 
-const adminLogin = await login("9000000000");
+const adminLogin = await login(process.env.ADMIN_EMAIL || "kashifmulla10@gmail.com");
 ok(adminLogin.data.role === "admin", "admin OTP login gives admin role", JSON.stringify(adminLogin.data));
 const adminCookie = adminLogin.cookie;
 
 const created = await post(
   "/api/admin/users",
-  { name: "Test Client", mobile: "9876543210", email: "client@example.com" },
+  { name: "Test Client", mobile: "9123456789", email: "client@example.com" },
   adminCookie
 );
 ok(created.res.ok, "admin creates client", JSON.stringify(created.data));
 const userId = created.data.id;
 
-const dup = await post("/api/admin/users", { name: "Dup", mobile: "9876543210" }, adminCookie);
+const dup = await post("/api/admin/users", { name: "Dup", mobile: "9123456789" }, adminCookie);
 ok(dup.res.status === 400, "duplicate mobile rejected");
 
 const sub = await post(`/api/admin/users/${userId}/subscription`, { package: "Starter", amount: 10000 }, adminCookie);
@@ -68,15 +68,15 @@ ok(p4.res.status === 400, "trade after 3x is refused", p4.data.error);
 const bonus = await post(`/api/admin/subs/${subId}/bonus`, {}, adminCookie);
 ok(bonus.res.ok && bonus.data.bonus === 350, "bonus release", JSON.stringify(bonus.data));
 
-const userLogin = await login("9876543210");
+const userLogin = await login("client@example.com");
 ok(userLogin.data.role === "user", "client OTP login works");
 const me = await get("/api/user/me", userLogin.cookie);
 ok(me.res.ok && me.data.user.name === "Test Client" && me.data.active === null && me.data.subscriptions.length === 1,
   "client sees own data, no active package after 3x");
 ok(me.data.totals.earned >= 21000, "client total profit shown", String(me.data.totals.earned));
 
-const unknown = await login("9111111111");
-ok(unknown.res.status === 403, "unknown mobile cannot login");
+const unknown = await post("/api/otp", { email: "nobody@example.com" });
+ok(unknown.res.status === 404, "unknown email cannot login", JSON.stringify(unknown.data));
 
 const noAdmin = await get("/api/admin/overview", userLogin.cookie);
 ok(noAdmin.res.status === 401, "client cannot open admin API");

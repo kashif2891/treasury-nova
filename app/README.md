@@ -17,18 +17,18 @@ Open http://127.0.0.1:3000
 
 ## First login
 
-The admin account is created from the `ADMIN_MOBILE` value, default `9000000000`.
-Open `/login`, enter that number, and press Send OTP.
-Until an SMS provider is connected, the OTP shows on the screen.
+Login is by email only. The admin account gets the `ADMIN_EMAIL` address.
+Open `/login`, enter that email, and press Send OTP. The code goes to that email.
+If email is not set up yet, the code shows on the screen.
 
-The admin creates each client account from the admin panel. Then the client logs in
-with their own mobile number and OTP.
+The admin creates each client account from the admin panel, with the client email.
+Then the client logs in with that email and the code from the mail.
 
 ## Settings
 
 | Env var | What it does |
 | --- | --- |
-| `ADMIN_MOBILE` | Admin login number. Default `9000000000` |
+| `ADMIN_MOBILE` | Admin contact number. Default `9000000000` |
 | `TN_PORT` | Server port. Default `3000` |
 | `GMAIL_USER` | Gmail address that sends the login code |
 | `GMAIL_APP_PASSWORD` | Gmail App Password (16 letters). Not your normal password |
@@ -36,16 +36,10 @@ with their own mobile number and OTP.
 | `MAIL_FROM` | Optional sender line. Default `TREASURY NOVA <GMAIL_USER>` |
 | `SMTP_HOST` | Optional. Default `smtp.gmail.com` |
 | `SMTP_PORT` | Optional. Default `465` |
-| `SENT_API_KEY` | API key from sent.dm (SMS fallback) |
-| `SENT_TEMPLATE_ID` | Template UUID from sent.dm. Set this and the key to send OTP by SMS |
-| `SENT_TEMPLATE_PARAM` | Template variable that holds the code. Default `code` |
-| `SENT_SENDER` | Optional sender number from your Sent account |
-
 ### Login code by email
 
 Each client needs an email. The admin adds it when the client is created.
-The code goes to that email. If email is not set up, the code falls back to
-SMS, and if that is not set up either, the code shows on the screen.
+The code goes to that email. If email is not set up, the code shows on the screen.
 
 Gmail needs an App Password: Google account → Security → 2-Step Verification →
 App passwords. Put the 16 letters in `GMAIL_APP_PASSWORD` with no spaces.
@@ -59,7 +53,7 @@ Test the mail setup:
 Set them in your shell, for example:
 
 ```bash
-ADMIN_MOBILE=9876543210 SENT_API_KEY=xxx SENT_TEMPLATE_ID=yyy "$FREEBUFF_BUN" app/server.js
+ADMIN_EMAIL=you@gmail.com GMAIL_USER=you@gmail.com GMAIL_APP_PASSWORD=xxxxxxxxxxxxxxxx "$FREEBUFF_BUN" app/server.js
 ```
 
 ## Money rules the server applies
