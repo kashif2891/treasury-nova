@@ -5,7 +5,8 @@ import { sendMail, mailConfigured } from "./mail.js";
 const DIR = import.meta.dir;
 const ROOT = join(DIR, "..");
 const PUB = join(DIR, "public");
-const PORT = Number(process.env.TN_PORT || 3000);
+const PORT = Number(process.env.PORT || process.env.TN_PORT || 3000);
+const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const ADMIN_MOBILE = process.env.ADMIN_MOBILE || "9000000000";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
 const ADMIN_MOBILE_2 = process.env.ADMIN_MOBILE_2 || "9000000001";
@@ -14,7 +15,8 @@ const ADMIN_EMAIL_2 = process.env.ADMIN_EMAIL_2 || "";
 const PACKAGES = { Starter: 10000, Silver: 24000, Gold: 49000, Platinum: 99000 };
 const SESSION_COOKIE = "tn_session";
 
-const db = new Database(join(DIR, "data.db"));
+const DB_PATH = process.env.TN_DB_PATH || join(DIR, "data.db");
+const db = new Database(DB_PATH);
 db.exec("PRAGMA journal_mode = WAL");
 db.exec(`
 CREATE TABLE IF NOT EXISTS admins (
@@ -586,7 +588,7 @@ const staticFiles = {
 
 Bun.serve({
   port: PORT,
-  hostname: "127.0.0.1",
+  hostname: HOST,
   async fetch(req) {
     const url = new URL(req.url);
     const path = url.pathname;

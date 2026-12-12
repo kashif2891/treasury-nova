@@ -1,0 +1,10 @@
+.env
+app/data.db
+app/data.db-wal
+app/data.db-shm
+node_modules
+.freebuff
+*.png
+*.jpg
+A Treasure Chest*
+.git
