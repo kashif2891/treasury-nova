@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOTP Verification — TREASURY NOVA</title>
+<link rel="icon" type="image/png" href="/logo-icon.png?v=5">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="center">
+  <div class="card">
+    <div class="brand">
+      <img class="mark" src="/logo-mark.png?v=5" alt="TREASURY NOVA logo">
+      <div><h1>TREASURY NOVA</h1><span>SUPER ADMIN · STEP 2</span></div>
+    </div>
+
+    <h2>Authenticator code</h2>
+    <p class="sub">Enter the 6 digit code from your authenticator app. You may also use a one-time recovery code.</p>
+
+    <div class="msg" id="msg"></div>
+
+    <form id="f">
+      <div class="field">
+        <label for="code">6 digit code (or recovery code)</label>
+        <input id="code" class="otp" inputmode="text" maxlength="12" placeholder="------" autocomplete="one-time-code">
+      </div>
+      <label style="font-size:.8rem;display:flex;align-items:center;gap:6px;margin-bottom:12px">
+        <input type="checkbox" id="recovery"> Use recovery code
+      </label>
+      <button class="btn gold block" type="submit">Verify</button>
+    </form>
+
+    <p style="margin-top:18px;font-size:.74rem;color:var(--mute);text-align:center">
+      <a href="/superadmin/login" style="color:var(--gold2)">Back to login</a>
+    </p>
+  </div>
+</div>
+
+<script>
+const msg = document.getElementById('msg');
+function say(text, type) { msg.className = 'msg show ' + type; msg.textContent = text; }
+
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = document.getElementById('code').value.trim();
+  const recovery = document.getElementById('recovery').checked;
+  try {
+    const res = await fetch('/api/superadmin/totp/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, recovery })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Verification failed');
+    window.location.href = data.redirect || '/superadmin';
+  } catch (err) {
+    say(err.message, 'err');
+  }
+});
+</script>
+</body>
+</html>

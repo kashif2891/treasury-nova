@@ -75,7 +75,7 @@ ok(me.res.ok && me.data.user.name === "Test Client" && me.data.active === null &
   "client sees own data, no active package after 3x");
 ok(me.data.totals.earned >= 21000, "client total profit shown", String(me.data.totals.earned));
 
-const signup = await post("/api/signup", { name: "Signup Client", email: "signup@example.com", mobile: "9123456780" });
+const signup = await post("/api/signup", { name: "Signup Client", email: "signup@example.com", mobile: "9123456780", terms: true });
 ok(signup.res.ok, "client signs up with own email", JSON.stringify(signup.data));
 const signupVerify = await post("/api/verify", { email: "signup@example.com", code: signup.data.devCode });
 ok(signupVerify.data.role === "user", "signup OTP opens the client panel", JSON.stringify(signupVerify.data));

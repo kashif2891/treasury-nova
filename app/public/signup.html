@@ -33,6 +33,13 @@
         <label for="mobile">Mobile number</label>
         <input id="mobile" inputmode="numeric" maxlength="10" placeholder="9876543210" autocomplete="tel">
       </div>
+      <div class="field">
+        <label for="referralCode">Referral code (optional)</label>
+        <input id="referralCode" placeholder="TNXXXXXXXX" autocomplete="off">
+      </div>
+      <label style="font-size:.8rem;display:flex;align-items:center;gap:6px;margin-bottom:12px">
+        <input type="checkbox" id="terms"> I accept the Terms and Conditions
+      </label>
       <button class="btn gold block" id="sendBtn" type="submit">Send OTP</button>
     </form>
 
@@ -60,6 +67,7 @@ const step1 = document.getElementById('step1');
 const step2 = document.getElementById('step2');
 let email = '';
 const refParam = new URLSearchParams(location.search).get('ref') || '';
+window.addEventListener('DOMContentLoaded', () => { const el = document.getElementById('referralCode'); if (el && refParam) el.value = refParam; });
 
 function say(text, type) {
   msg.className = 'msg show ' + type;
@@ -71,9 +79,12 @@ step1.addEventListener('submit', async (e) => {
   const name = document.getElementById('name').value.trim();
   const m = document.getElementById('email').value.trim().toLowerCase();
   const mobile = document.getElementById('mobile').value.replace(/\D/g, '');
+  const refCode = (document.getElementById('referralCode').value.trim() || refParam);
+  const terms = document.getElementById('terms').checked;
   if (name.length < 2) return say('Enter your name', 'err');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m)) return say('Enter a valid Gmail address', 'err');
   if (mobile.length !== 10) return say('Enter a 10 digit mobile number', 'err');
+  if (!terms) return say('You must accept the Terms and Conditions', 'err');
 
   const btn = document.getElementById('sendBtn');
   btn.disabled = true;
@@ -82,7 +93,7 @@ step1.addEventListener('submit', async (e) => {
     const res = await fetch('/api/signup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, email: m, mobile, ref: refParam })
+      body: JSON.stringify({ name, email: m, mobile, ref: refCode, terms: true })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not send OTP');

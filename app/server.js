@@ -11,6 +11,10 @@ const ADMIN_MOBILE = process.env.ADMIN_MOBILE || "9000000000";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
 const ADMIN_MOBILE_2 = process.env.ADMIN_MOBILE_2 || "9000000001";
 const ADMIN_EMAIL_2 = process.env.ADMIN_EMAIL_2 || "";
+const TOTP_KEY = process.env.TOTP_ENCRYPTION_KEY || "treasury-nova-demo-totp-key";
+const OTP_SECRET = process.env.OTP_SECRET || process.env.TOTP_ENCRYPTION_KEY || "treasury-nova-otp-secret";
+const IS_PROD = process.env.NODE_ENV === "production" || !!process.env.RAILWAY_ENVIRONMENT;
+const SESSION_COOKIE_SECURE = IS_PROD ? "; Secure" : "";
 
 const PACKAGES = { Starter: 10000, Silver: 24000, Gold: 49000, Platinum: 99000 };
 const SESSION_COOKIE = "tn_session";
@@ -227,27 +231,82 @@ for (const table of ["users", "admins"]) {
   if (!cols.includes("referrer_code")) db.exec("ALTER TABLE signups ADD COLUMN referrer_code TEXT");
 }
 
+// admin role + TOTP columns
+{
+  const cols = db.query("PRAGMA table_info(admins)").all().map((c) => c.name);
+  if (!cols.includes("role")) db.exec("ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'");
+  if (!cols.includes("totp_secret")) db.exec("ALTER TABLE admins ADD COLUMN totp_secret TEXT");
+  if (!cols.includes("totp_enabled")) db.exec("ALTER TABLE admins ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0");
+  if (!cols.includes("recovery_codes")) db.exec("ALTER TABLE admins ADD COLUMN recovery_codes TEXT");
+  if (!cols.includes("active")) db.exec("ALTER TABLE admins ADD COLUMN active INTEGER NOT NULL DEFAULT 1");
+  if (!cols.includes("created_by")) db.exec("ALTER TABLE admins ADD COLUMN created_by INTEGER");
+  if (!cols.includes("updated_at")) db.exec("ALTER TABLE admins ADD COLUMN updated_at INTEGER");
+}
+// otp attempts
+{
+  const cols = db.query("PRAGMA table_info(otps)").all().map((c) => c.name);
+  if (!cols.includes("attempts")) db.exec("ALTER TABLE otps ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
+  if (!cols.includes("max_attempts")) db.exec("ALTER TABLE otps ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 5");
+}
+// session expiry + totp flag
+{
+  const cols = db.query("PRAGMA table_info(sessions)").all().map((c) => c.name);
+  if (!cols.includes("expires_at")) db.exec("ALTER TABLE sessions ADD COLUMN expires_at INTEGER");
+  if (!cols.includes("totp_verified")) db.exec("ALTER TABLE sessions ADD COLUMN totp_verified INTEGER NOT NULL DEFAULT 1");
+  if (!cols.includes("portal")) db.exec("ALTER TABLE sessions ADD COLUMN portal TEXT");
+  if (!cols.includes("last_activity")) db.exec("ALTER TABLE sessions ADD COLUMN last_activity INTEGER");
+}
+// auth audit log table
+{
+  db.exec(`CREATE TABLE IF NOT EXISTS auth_audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_type TEXT,
+    actor_id INTEGER,
+    action TEXT NOT NULL,
+    ip TEXT,
+    details TEXT,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    applied_at INTEGER NOT NULL
+  )`);
+}
+// backfill last_activity
+try { db.exec("UPDATE sessions SET last_activity = COALESCE(last_activity, created_at) WHERE last_activity IS NULL"); } catch (e) {}
+// users active already; ensure user_roles seeded later
+
 if (!db.query("SELECT id FROM admins LIMIT 1").get()) {
-  db.query("INSERT INTO admins (mobile, name, email, created_at) VALUES (?, ?, ?, ?)").run(
+  db.query("INSERT INTO admins (mobile, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)").run(
     ADMIN_MOBILE,
     "Admin",
     ADMIN_EMAIL || null,
+    "owner",
     Date.now()
   );
   console.log(`[seed] admin mobile: ${ADMIN_MOBILE}`);
 }
 if (ADMIN_EMAIL) {
-  db.query("UPDATE admins SET email = ? WHERE mobile = ?").run(ADMIN_EMAIL, ADMIN_MOBILE);
+  db.query("UPDATE admins SET email = ?, role = COALESCE(role, 'owner') WHERE mobile = ?").run(ADMIN_EMAIL, ADMIN_MOBILE);
 }
 // only two admin accounts exist: the panel is never given out by signup
 if (ADMIN_EMAIL_2 && !db.query("SELECT id FROM admins WHERE lower(email) = ?").get(ADMIN_EMAIL_2.toLowerCase())) {
-  db.query("INSERT INTO admins (mobile, name, email, created_at) VALUES (?, ?, ?, ?)").run(
+  db.query("INSERT INTO admins (mobile, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)").run(
     ADMIN_MOBILE_2,
     "Admin 2",
     ADMIN_EMAIL_2.toLowerCase(),
+    "admin",
     Date.now()
   );
   console.log(`[seed] second admin: ${ADMIN_EMAIL_2}`);
+}
+// backfill roles for older rows
+try { db.exec("UPDATE admins SET role = 'admin' WHERE role IS NULL OR role = ''"); } catch (e) {}
+// ensure at least one owner exists
+if (!db.query("SELECT id FROM admins WHERE role = 'owner' LIMIT 1").get()) {
+  const first = db.query("SELECT id FROM admins ORDER BY id ASC LIMIT 1").get();
+  if (first) db.query("UPDATE admins SET role = 'owner' WHERE id = ?").run(first.id);
 }
 
 // seed packages catalog
@@ -263,11 +322,22 @@ if (!db.query("SELECT id FROM packages LIMIT 1").get()) {
   }
 }
 
+// backfill session expiry
+try { db.exec("UPDATE sessions SET expires_at = created_at + 604800000 WHERE expires_at IS NULL"); } catch (e) {}
+// ensure wallets for admins? skip (admin wallets not required)
+// seed user_roles for existing users (client role)
+try {
+  for (const u of db.query("SELECT id FROM users").all()) {
+    if (!db.query("SELECT 1 FROM user_roles WHERE user_id = ? AND role = ?").get(u.id, "client"))
+      db.query("INSERT INTO user_roles (user_id, role) VALUES (?, ?)").run(u.id, "client");
+  }
+} catch (e) {}
+
 // seed application settings
 const defaultSettings = {
   deposit_min: "100", withdrawal_min: "100", commission_rate: "0.10",
   support_email: ADMIN_EMAIL || "", demo_mode: "true",
-  otp_rate_limit_seconds: "45", otp_expiry_minutes: "5",
+  otp_rate_limit_seconds: "60", otp_expiry_minutes: "5",
 };
 for (const [k, v] of Object.entries(defaultSettings)) {
   if (!db.query("SELECT key FROM application_settings WHERE key = ?").get(k))
@@ -308,14 +378,28 @@ function readCookie(req, name) {
 function getSession(req) {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;
-  const s = db.query("SELECT * FROM sessions WHERE token = ?").get(token);
+  const hashed = hashSessionToken(token);
+  let s = db.query("SELECT * FROM sessions WHERE token = ?").get(hashed);
+  let legacy = false;
+  if (!s) { s = db.query("SELECT * FROM sessions WHERE token = ?").get(token); legacy = !!s; }
   if (!s) return null;
+  if (legacy) { try { db.query("UPDATE sessions SET token = ? WHERE token = ?").run(hashed, token); } catch (e) {} s.token = hashed; }
+  if (s.expires_at && s.expires_at < Date.now()) { db.query("DELETE FROM sessions WHERE token = ?").run(s.token); return null; }
+  if (s.last_activity) {
+    const admin = s.is_admin ? db.query("SELECT * FROM admins WHERE id = ?").get(s.user_id) : null;
+    const limit = sessionInactivityLimit({ role: s.is_admin ? "admin" : "user" }, admin);
+    if (Date.now() - s.last_activity > limit) { db.query("DELETE FROM sessions WHERE token = ?").run(s.token); return null; }
+  }
+  db.query("UPDATE sessions SET last_activity = ? WHERE token = ?").run(Date.now(), s.token);
   if (s.is_admin) {
     const admin = db.query("SELECT * FROM admins WHERE id = ?").get(s.user_id);
-    return admin ? { role: "admin", admin, token } : null;
+    if (!admin) return null;
+    if (admin.active === 0) return null;
+    const r = adminRole(admin);
+    return { role: "admin", adminRole: r, admin, token, totpVerified: !!s.totp_verified, sessionId: s.id };
   }
   const user = db.query("SELECT * FROM users WHERE id = ?").get(s.user_id);
-  return user ? { role: "user", user, token } : null;
+  return user ? { role: "user", user, token, sessionId: s.id } : null;
 }
 
 /* ---------------- money rules ---------------- */
@@ -500,6 +584,111 @@ function rateLimit(key, windowMs, max) {
   return entry.count <= max;
 }
 
+/* ---------------- crypto / TOTP helpers ---------------- */
+import { createCipheriv, createDecipheriv, randomBytes, createHmac, createHash, timingSafeEqual } from "node:crypto";
+
+function totpKey() {
+  return createHash("sha256").update(TOTP_KEY).digest();
+}
+function encryptSecret(plain) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", totpKey(), iv);
+  const enc = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, enc]).toString("base64");
+}
+function decryptSecret(blob) {
+  const buf = Buffer.from(blob, "base64");
+  const iv = buf.subarray(0, 12);
+  const tag = buf.subarray(12, 28);
+  const enc = buf.subarray(28);
+  const decipher = createDecipheriv("aes-256-gcm", totpKey(), iv);
+  decipher.setAuthTag(tag);
+  return decipher.update(enc, undefined, "utf8") + decipher.final("utf8");
+}
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(buf) {
+  let bits = "";
+  for (const b of buf) bits += b.toString(2).padStart(8, "0");
+  let out = "";
+  for (let i = 0; i < bits.length; i += 5) {
+    const chunk = bits.slice(i, i + 5);
+    if (chunk.length < 5) break;
+    out += BASE32_ALPHABET[parseInt(chunk, 2)];
+  }
+  return out;
+}
+function base32Decode(str) {
+  const s = String(str).replace(/=+$/, "").toUpperCase().replace(/[^A-Z2-7]/g, "");
+  let bits = "";
+  for (const c of s) {
+    const v = BASE32_ALPHABET.indexOf(c);
+    if (v < 0) continue;
+    bits += v.toString(2).padStart(5, "0");
+  }
+  const out = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(out);
+}
+function generateTotpSecret() {
+  return base32Encode(randomBytes(20));
+}
+function totpCode(secret, step = 30, digits = 6, windowOffset = 0) {
+  const counter = Math.floor(Date.now() / 1000 / step) + windowOffset;
+  const buf = Buffer.alloc(8);
+  let c = counter;
+  for (let i = 7; i >= 0; i--) { buf[i] = c & 0xff; c = Math.floor(c / 256); }
+  const hmac = createHmac("sha1", base32Decode(secret)).update(buf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const code = ((hmac[offset] & 0x7f) << 24) | (hmac[offset + 1] << 16) | (hmac[offset + 2] << 8) | hmac[offset + 3];
+  return String(code % 10 ** digits).padStart(digits, "0");
+}
+function verifyTotp(secret, code, window = 1) {
+  const c = String(code || "").trim();
+  if (!/^\d{6}$/.test(c)) return false;
+  for (let w = -window; w <= window; w++) {
+    if (totpCode(secret, 30, 6, w) === c) return true;
+  }
+  return false;
+}
+function hashRecovery(code) {
+  return createHash("sha256").update(String(code)).digest("hex");
+}
+function generateRecoveryCodes(n = 8) {
+  const codes = [];
+  for (let i = 0; i < n; i++) {
+    const raw = randomBytes(4).toString("hex").toUpperCase();
+    codes.push(raw.slice(0, 4) + "-" + raw.slice(4, 8));
+  }
+  return codes;
+}
+
+function adminRole(admin) { return admin ? (admin.role || "admin") : "admin"; }
+function isSuperTier(role) { return role === "owner" || role === "super_admin"; }
+function canManageAdmins(role) { return isSuperTier(role); }
+
+/* ---------------- auth helpers: OTP + session hashing ---------------- */
+function hashOtp(code) { return createHmac("sha256", OTP_SECRET).update(String(code)).digest("hex"); }
+function otpEqual(stored, input) {
+  const a = Buffer.from(String(stored || ""), "hex");
+  const b = Buffer.from(hashOtp(input), "hex");
+  if (a.length === 0 || a.length !== b.length) return String(stored || "") === String(input || "");
+  try { return timingSafeEqual(a, b); } catch (e) { return false; }
+}
+function hashSessionToken(token) { return createHash("sha256").update(String(token)).digest("hex"); }
+function sessionInactivityLimit(session, admin) {
+  if (session.role === "admin" || (admin && true)) {
+    const r = admin ? adminRole(admin) : "admin";
+    if (isSuperTier(r)) return 30 * 60 * 1000;
+    return 60 * 60 * 1000;
+  }
+  return 24 * 60 * 60 * 1000;
+}
+function buildCookie(token, maxAgeSec) {
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${SESSION_COOKIE_SECURE}; Max-Age=${maxAgeSec}`;
+}
+
 /* ---------------- OTP delivery: email only ---------------- */
 function maskEmail(email) {
   if (!email) return "";
@@ -545,8 +734,29 @@ async function api(req, url) {
   const body = method === "POST" ? await req.json().catch(() => ({})) : {};
   const session = getSession(req);
 
-  const needAdmin = () => (session && session.role === "admin" ? null : json({ error: "Admin login required" }, 401));
+  // Basic CSRF protection: reject state-changing requests from foreign origins.
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    const origin = req.headers.get("origin");
+    const referer = req.headers.get("referer");
+    const host = req.headers.get("host");
+    let okOrigin = true;
+    if (origin) {
+      try { okOrigin = new URL(origin).host === host; } catch (e) { okOrigin = false; }
+    } else if (referer) {
+      try { okOrigin = new URL(referer).host === host; } catch (e) { okOrigin = false; }
+    }
+    if (!okOrigin) return json({ error: "Invalid request origin" }, 403);
+  }
+
+  const needAdmin = () => {
+    if (!session || session.role !== "admin") return json({ error: "Admin login required" }, 401);
+    const admin = session.admin;
+    if (admin && admin.totp_enabled && !session.totpVerified) return json({ error: "TOTP verification required" }, 401);
+    return null;
+  };
   const needUser = () => (session && session.role === "user" ? null : json({ error: "Login required" }, 401));
+  const needSuper = () => (session && session.role === "admin" && isSuperTier(session.adminRole) ? null : json({ error: "Super admin login required" }, 403));
+  const needOwner = () => (session && session.role === "admin" && session.adminRole === "owner" ? null : json({ error: "Owner login required" }, 403));
 
   /* --- signup: client makes the account with their own Gmail --- */
   if (path === "/api/signup" && method === "POST") {
@@ -555,10 +765,11 @@ async function api(req, url) {
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const mobile = String(body.mobile || "").replace(/\D/g, "");
-    const refCode = String(body.ref || "").trim().toUpperCase();
+    const refCode = String(body.ref || body.referralCode || "").trim().toUpperCase();
     if (name.length < 2) return json({ error: "Enter your name" }, 400);
     if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
     if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+    if (body.terms !== true && body.terms !== "true" && body.terms !== "on") return json({ error: "You must accept the Terms and Conditions" }, 400);
 
     const { admin, user } = findAccount(email);
     if (admin || user) return json({ error: "This email already has an account. Login instead." }, 400);
@@ -568,8 +779,8 @@ async function api(req, url) {
       return json({ error: "This mobile number is already used. Enter another number." }, 400);
 
     const recent = db.query("SELECT created_at FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1").get(email);
-    if (recent && Date.now() - recent.created_at < 45000)
-      return json({ error: "Please wait 45 seconds before you ask for a new OTP" }, 429);
+    if (recent && Date.now() - recent.created_at < 60000)
+      return json({ error: "Please wait 60 seconds before you ask for a new OTP" }, 429);
 
     db.query(
       `INSERT INTO signups (email, name, mobile, referrer_code, created_at) VALUES (?, ?, ?, ?, ?)
@@ -580,7 +791,7 @@ async function api(req, url) {
     db.query("INSERT INTO otps (mobile, email, code, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").run(
       mobile,
       email,
-      code,
+      hashOtp(code),
       Date.now() + 5 * 60 * 1000,
       Date.now()
     );
@@ -593,8 +804,8 @@ async function api(req, url) {
       sent: otp.sent,
       emailSent: otp.channel === "email",
       sentTo: otp.masked,
-      devCode: otp.sent ? null : code,
-      note: otp.sent ? `Code sent to ${otp.masked}` : "Email did not go out, so the code is shown on screen",
+      devCode: (!IS_PROD && !otp.sent) ? code : null,
+      note: otp.sent ? `Code sent to ${otp.masked}` : (IS_PROD ? "Email delivery failed. Contact support." : "Email did not go out, so the code is shown on screen"),
       sendError: otp.reason,
     });
   }
@@ -602,23 +813,40 @@ async function api(req, url) {
   /* --- OTP --- */
   if (path === "/api/otp" && method === "POST") {
     const email = String(body.email || "").trim().toLowerCase();
+    const portal = String(body.portal || "").trim().toLowerCase();
     if (!rateLimit("otp:" + email, 60000, 5)) return json({ error: "Too many requests. Try again later." }, 429);
     if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
 
     const { admin, user } = findAccount(email);
-    if (!admin && !user)
-      return json({ error: "No account found with this email. Create an account first." }, 404);
-    if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
+    // portal enforcement
+    if (portal === "admin" || portal === "superadmin") {
+      if (!admin) return json({ error: "No admin account found with this email." }, 404);
+      if (admin.active === 0) return json({ error: "This account is blocked." }, 403);
+      if (portal === "superadmin" && !isSuperTier(adminRole(admin)))
+        return json({ error: "This account is not a super admin." }, 403);
+      if (portal === "admin" && isSuperTier(adminRole(admin)))
+        return json({ error: "Use the super admin portal for this account." }, 403);
+    } else if (portal === "client") {
+      if (admin) return json({ error: "This email belongs to an admin. Use the admin portal." }, 403);
+      if (!user) return json({ error: "No account found with this email. Create an account first." }, 404);
+      if (!user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
+    } else {
+      // infer (backward compat)
+      if (!admin && !user)
+        return json({ error: "No account found with this email. Create an account first." }, 404);
+      if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
+    }
 
+    const account = admin || user;
     const recent = db.query("SELECT created_at FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1").get(email);
-    if (recent && Date.now() - recent.created_at < 45000)
-      return json({ error: "Please wait 45 seconds before you ask for a new OTP" }, 429);
+    if (recent && Date.now() - recent.created_at < 60000)
+      return json({ error: "Please wait 60 seconds before you ask for a new OTP" }, 429);
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
     db.query("INSERT INTO otps (mobile, email, code, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").run(
-      (admin || user).mobile,
+      account.mobile,
       email,
-      code,
+      hashOtp(code),
       Date.now() + 5 * 60 * 1000,
       Date.now()
     );
@@ -631,8 +859,8 @@ async function api(req, url) {
       sent: otp.sent,
       emailSent: otp.channel === "email",
       sentTo: otp.masked,
-      devCode: otp.sent ? null : code,
-      note: otp.sent ? `Code sent to ${otp.masked}` : "Email did not go out, so the code is shown on screen",
+      devCode: (!IS_PROD && !otp.sent) ? code : null,
+      note: otp.sent ? `Code sent to ${otp.masked}` : (IS_PROD ? "Email delivery failed. Contact support." : "Email did not go out, so the code is shown on screen"),
       sendError: otp.reason,
     });
   }
@@ -640,6 +868,7 @@ async function api(req, url) {
     if (path === "/api/verify" && method === "POST") {
     const email = String(body.email || "").trim().toLowerCase();
     const code = String(body.code || "").trim();
+    const portal = String(body.portal || "").trim().toLowerCase();
     if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
     const row = db
       .query("SELECT * FROM otps WHERE email = ? AND used = 0 ORDER BY id DESC LIMIT 1")
@@ -647,7 +876,11 @@ async function api(req, url) {
 
     if (!row) return json({ error: "Ask for a new OTP" }, 400);
     if (row.expires_at < Date.now()) return json({ error: "OTP expired. Ask for a new one." }, 400);
-    if (row.code !== code) return json({ error: "Wrong OTP" }, 400);
+    if ((row.attempts || 0) >= (row.max_attempts || 5)) return json({ error: "Too many wrong attempts. Ask for a new OTP." }, 400);
+    if (!otpEqual(row.code, code)) {
+      db.query("UPDATE otps SET attempts = attempts + 1 WHERE id = ?").run(row.id);
+      return json({ error: "Wrong OTP" }, 400);
+    }
 
     db.query("UPDATE otps SET used = 1 WHERE id = ?").run(row.id);
 
@@ -661,9 +894,8 @@ async function api(req, url) {
         .run(signup.mobile, signup.name, email, Date.now());
       db.query("DELETE FROM signups WHERE id = ?").run(signup.id);
       user = db.query("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
-      // ensure wallet
       ensureWallet(user.id);
-      // referral tracking
+      try { db.query("INSERT INTO user_roles (user_id, role) VALUES (?, ?)").run(user.id, "client"); } catch (e) {}
       if (signup.referrer_code) {
         const rc = db.query("SELECT * FROM referral_codes WHERE code = ?").get(signup.referrer_code);
         if (rc && rc.user_id !== user.id) {
@@ -677,28 +909,198 @@ async function api(req, url) {
     }
     if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
 
+    // portal enforcement (same as otp)
+    if (portal === "client") {
+      if (admin) return json({ error: "This email belongs to an admin. Use the admin portal." }, 403);
+    } else if (portal === "admin") {
+      if (!admin) return json({ error: "No admin account found." }, 403);
+      if (isSuperTier(adminRole(admin))) return json({ error: "Use the super admin portal." }, 403);
+    } else if (portal === "superadmin") {
+      if (!admin || !isSuperTier(adminRole(admin))) return json({ error: "No super admin account found." }, 403);
+    }
+
     const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
-    db.query("INSERT INTO sessions (token, user_id, is_admin, created_at) VALUES (?, ?, ?, ?)").run(
-      token,
+    const isAdmin = !!admin;
+    const requiresTotp = isAdmin && isSuperTier(adminRole(admin)) && !!admin.totp_enabled;
+    const roleExpiry = isAdmin
+      ? (isSuperTier(adminRole(admin)) ? 4 * 3600000 : 8 * 3600000)
+      : 7 * 86400000;
+    db.query("INSERT INTO sessions (token, user_id, is_admin, created_at, expires_at, totp_verified, portal, last_activity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
+      hashSessionToken(token),
       admin ? admin.id : user.id,
       admin ? 1 : 0,
+      Date.now(),
+      Date.now() + roleExpiry,
+      requiresTotp ? 0 : 1,
+      portal || null,
       Date.now()
     );
+
+    let redirect = admin ? "/admin" : "/dashboard";
+    if (isAdmin && isSuperTier(adminRole(admin))) {
+      if (admin.totp_enabled) redirect = "/superadmin/totp";
+      else redirect = "/admin";
+    }
+    if (portal === "superadmin") {
+      if (admin.totp_enabled) redirect = "/superadmin/totp";
+      else redirect = "/superadmin/setup";
+    }
+
+    try {
+      db.query("INSERT INTO auth_audit_logs (actor_type, actor_id, action, ip, details, created_at) VALUES (?,?,?,?,?,?)").run(
+        admin ? "admin" : "user",
+        admin ? admin.id : user.id,
+        "login_success",
+        req.headers.get("x-forwarded-for") || "",
+        JSON.stringify({ portal: portal || null, requiresTotp }),
+        Date.now()
+      );
+    } catch (e) {}
     return json(
-      { ok: true, role: admin ? "admin" : "user", redirect: admin ? "/admin" : "/dashboard" },
+      { ok: true, role: admin ? "admin" : "user", redirect, requiresTotp },
       200,
-      { "set-cookie": `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}` }
+      { "set-cookie": buildCookie(token, Math.floor(roleExpiry / 1000)) }
     );
   }
 
+  /* --- superadmin TOTP verify --- */
+  if (path === "/api/superadmin/totp/verify" && method === "POST") {
+    if (!session || session.role !== "admin") return json({ error: "Login required" }, 401);
+    const admin = session.admin;
+    if (!isSuperTier(session.adminRole)) return json({ error: "Not a super admin" }, 403);
+    const code = String(body.code || "").trim();
+    const useRecovery = !!body.recovery;
+    let ok = false;
+    if (admin.totp_enabled && admin.totp_secret) {
+      let secret;
+      try { secret = decryptSecret(admin.totp_secret); } catch (e) { secret = null; }
+      if (secret && verifyTotp(secret, code)) ok = true;
+    }
+    // recovery code path
+    if (!ok && useRecovery && admin.recovery_codes) {
+      try {
+        const hashes = JSON.parse(admin.recovery_codes);
+        const h = hashRecovery(code.replace(/-/g, "").toUpperCase());
+        // allow format with or without dash
+        const h2 = hashRecovery(code.toUpperCase());
+        const idx = hashes.findIndex((x) => x === h || x === h2);
+        if (idx >= 0) {
+          hashes.splice(idx, 1);
+          db.query("UPDATE admins SET recovery_codes = ? WHERE id = ?").run(JSON.stringify(hashes), admin.id);
+          ok = true;
+        }
+      } catch (e) {}
+    }
+    if (!ok) return json({ error: "Invalid TOTP or recovery code" }, 400);
+    db.query("UPDATE sessions SET totp_verified = 1, last_activity = ? WHERE token = ?").run(Date.now(), hashSessionToken(session.token));
+    return json({ ok: true, redirect: "/superadmin" });
+  }
+
+  /* --- superadmin TOTP setup (enrollment) --- */
+  if (path === "/api/superadmin/totp/setup" && method === "GET") {
+    if (!session || session.role !== "admin") return json({ error: "Login required" }, 401);
+    if (!isSuperTier(session.adminRole)) return json({ error: "Not a super admin" }, 403);
+    const admin = session.admin;
+    if (admin.totp_enabled) return json({ ok: true, enabled: true });
+    // generate a secret if none pending; store encrypted as pending? We'll return a new secret each call but not persist until enable.
+    // Persist a pending secret in totp_secret with totp_enabled=0.
+    let secret = null;
+    if (admin.totp_secret) {
+      try { secret = decryptSecret(admin.totp_secret); } catch (e) { secret = null; }
+    }
+    if (!secret) {
+      secret = generateTotpSecret();
+      db.query("UPDATE admins SET totp_secret = ?, totp_enabled = 0 WHERE id = ?").run(encryptSecret(secret), admin.id);
+    }
+    const issuer = "TREASURY NOVA";
+    const otpauth = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(admin.email || admin.name)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+    return json({ ok: true, enabled: false, secret, otpauth });
+  }
+  if (path === "/api/superadmin/totp/enable" && method === "POST") {
+    if (!session || session.role !== "admin") return json({ error: "Login required" }, 401);
+    if (!isSuperTier(session.adminRole)) return json({ error: "Not a super admin" }, 403);
+    const admin = session.admin;
+    const code = String(body.code || "").trim();
+    let secret = null;
+    if (admin.totp_secret) try { secret = decryptSecret(admin.totp_secret); } catch (e) { secret = null; }
+    if (!secret) return json({ error: "No pending secret. Start setup first." }, 400);
+    if (!verifyTotp(secret, code)) return json({ error: "Invalid code. Try again." }, 400);
+    const recovery = generateRecoveryCodes(8);
+    const hashes = recovery.map(hashRecovery);
+    db.query("UPDATE admins SET totp_enabled = 1, recovery_codes = ? WHERE id = ?").run(JSON.stringify(hashes), admin.id);
+    db.query("UPDATE sessions SET totp_verified = 1, last_activity = ? WHERE token = ?").run(Date.now(), hashSessionToken(session.token));
+    logAdmin(admin.id, "totp_enable", "admin", admin.id, {});
+    return json({ ok: true, recoveryCodes: recovery });
+  }
+
+  /* --- admin accounts management (owner/super only) --- */
+  if (path === "/api/admin/admins" && method === "GET") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    if (!canManageAdmins(session.adminRole)) return json({ error: "Not allowed" }, 403);
+    const rows = db.query("SELECT id, mobile, name, email, role, active, totp_enabled, created_at, created_by FROM admins ORDER BY id ASC").all();
+    return json({ ok: true, admins: rows });
+  }
+  if (path === "/api/admin/admins" && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    if (!canManageAdmins(session.adminRole)) return json({ error: "Only owner or super admin can create admin accounts" }, 403);
+    const name = String(body.name || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const mobile = String(body.mobile || "").replace(/\D/g, "");
+    const role = String(body.role || "admin").trim().toLowerCase();
+    if (name.length < 2) return json({ error: "Enter a name" }, 400);
+    if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email" }, 400);
+    if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile" }, 400);
+    if (!["admin", "manager", "super_admin"].includes(role)) return json({ error: "Invalid role" }, 400);
+    if (role === "super_admin" && session.adminRole !== "owner" && session.adminRole !== "super_admin")
+      return json({ error: "Not allowed" }, 403);
+    if (db.query("SELECT id FROM admins WHERE lower(email) = ?").get(email)) return json({ error: "Email already used" }, 400);
+    if (db.query("SELECT id FROM admins WHERE mobile = ?").get(mobile)) return json({ error: "Mobile already used" }, 400);
+    const info = db.query("INSERT INTO admins (mobile, name, email, role, active, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)").run(
+      mobile, name, email, role, 1, session.admin.id, Date.now(), Date.now()
+    );
+    logAdmin(session.admin.id, "admin_create", "admin", info.lastInsertRowid, { role, email });
+    notify(null, "New admin account", `Admin account created: ${email} (${role}).`, "admin");
+    return json({ ok: true, id: info.lastInsertRowid });
+  }
+  if (path.startsWith("/api/admin/admins/") && path.endsWith("/role") && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    if (!canManageAdmins(session.adminRole)) return json({ error: "Not allowed" }, 403);
+    const id = Number(path.split("/")[4]);
+    const target = db.query("SELECT * FROM admins WHERE id = ?").get(id);
+    if (!target) return json({ error: "Admin not found" }, 404);
+    const role = String(body.role || "").trim().toLowerCase();
+    if (!["admin", "manager", "super_admin", "owner"].includes(role)) return json({ error: "Invalid role" }, 400);
+    if (role === "owner" && session.adminRole !== "owner") return json({ error: "Only owner can assign owner" }, 403);
+    if (target.role === "owner" && session.adminRole !== "owner") return json({ error: "Cannot modify owner" }, 403);
+    db.query("UPDATE admins SET role = ?, updated_at = ? WHERE id = ?").run(role, Date.now(), id);
+    logAdmin(session.admin.id, "admin_role_change", "admin", id, { from: target.role, to: role });
+    return json({ ok: true });
+  }
+  if (path.startsWith("/api/admin/admins/") && path.endsWith("/status") && method === "POST") {
+    const deny = needAdmin();
+    if (deny) return deny;
+    if (!canManageAdmins(session.adminRole)) return json({ error: "Not allowed" }, 403);
+    const id = Number(path.split("/")[4]);
+    const target = db.query("SELECT * FROM admins WHERE id = ?").get(id);
+    if (!target) return json({ error: "Admin not found" }, 404);
+    if (target.role === "owner") return json({ error: "Cannot suspend owner" }, 403);
+    const active = body.active ? 1 : 0;
+    db.query("UPDATE admins SET active = ?, updated_at = ? WHERE id = ?").run(active, Date.now(), id);
+    logAdmin(session.admin.id, "admin_status", "admin", id, { active });
+    return json({ ok: true });
+  }
+
   if (path === "/api/logout" && method === "POST") {
-    if (session) db.query("DELETE FROM sessions WHERE token = ?").run(session.token);
-    return json({ ok: true }, 200, { "set-cookie": `${SESSION_COOKIE}=; Path=/; Max-Age=0` });
+    if (session) db.query("DELETE FROM sessions WHERE token = ?").run(hashSessionToken(session.token));
+    return json({ ok: true }, 200, { "set-cookie": `${SESSION_COOKIE}=; Path=/; Max-Age=0${SESSION_COOKIE_SECURE}` });
   }
 
   if (path === "/api/me" && method === "GET") {
     if (!session) return json({ error: "Login required" }, 401);
-    if (session.role === "admin") return json({ role: "admin", admin: session.admin });
+    if (session.role === "admin") return json({ role: "admin", adminRole: session.adminRole, admin: session.admin, totpVerified: session.totpVerified });
     return json({ role: "user", ...userView(session.user) });
   }
 
@@ -1281,6 +1683,11 @@ const staticFiles = {
   "/login": [join(PUB, "login.html"), "text/html; charset=utf-8"],
   "/signup": [join(PUB, "signup.html"), "text/html; charset=utf-8"],
   "/admin": [join(PUB, "admin.html"), "text/html; charset=utf-8"],
+  "/admin/login": [join(PUB, "admin-login.html"), "text/html; charset=utf-8"],
+  "/superadmin/login": [join(PUB, "superadmin-login.html"), "text/html; charset=utf-8"],
+  "/superadmin/totp": [join(PUB, "superadmin-totp.html"), "text/html; charset=utf-8"],
+  "/superadmin/setup": [join(PUB, "superadmin-setup.html"), "text/html; charset=utf-8"],
+  "/superadmin": [join(PUB, "admin.html"), "text/html; charset=utf-8"],
   "/dashboard": [join(PUB, "user.html"), "text/html; charset=utf-8"],
   "/app.css": [join(PUB, "app.css"), "text/css; charset=utf-8"],
   "/logo.jpg": [join(PUB, "logo.jpg"), "image/jpeg"],
@@ -1306,8 +1713,8 @@ Bun.serve({
 
       if (path === "/logout") {
         const session = getSession(req);
-        if (session) db.query("DELETE FROM sessions WHERE token = ?").run(session.token);
-        return redirect("/login", { "set-cookie": `${SESSION_COOKIE}=; Path=/; Max-Age=0` });
+        if (session) db.query("DELETE FROM sessions WHERE token = ?").run(hashSessionToken(session.token));
+        return redirect("/login", { "set-cookie": `${SESSION_COOKIE}=; Path=/; Max-Age=0${SESSION_COOKIE_SECURE}` });
       }
 
       const file = staticFiles[path];
@@ -1315,17 +1722,32 @@ Bun.serve({
         // page guards
         if (path === "/admin") {
           const s = getSession(req);
-          if (!s) return redirect("/login");
+          if (!s) return redirect("/admin/login");
           if (s.role !== "admin") return redirect("/dashboard");
+          if (isSuperTier(s.adminRole) && !s.totpVerified) return redirect(s.admin.totp_enabled ? "/superadmin/totp" : "/superadmin/setup");
+        }
+        if (path === "/superadmin") {
+          const s = getSession(req);
+          if (!s) return redirect("/superadmin/login");
+          if (s.role !== "admin" || !isSuperTier(s.adminRole)) return redirect("/admin");
+          if (!s.totpVerified) return redirect(s.admin.totp_enabled ? "/superadmin/totp" : "/superadmin/setup");
+        }
+        if (path === "/superadmin/totp" || path === "/superadmin/setup") {
+          const s = getSession(req);
+          if (!s) return redirect("/superadmin/login");
+          if (s.role !== "admin" || !isSuperTier(s.adminRole)) return redirect("/admin");
         }
         if (path === "/dashboard") {
           const s = getSession(req);
           if (!s) return redirect("/login");
-          if (s.role === "admin") return redirect("/admin");
+          if (s.role === "admin") return redirect(isSuperTier(s.adminRole) ? "/superadmin" : "/admin");
         }
-        if (path === "/login" || path === "/signup") {
+        if (path === "/login" || path === "/signup" || path === "/admin/login" || path === "/superadmin/login") {
           const s = getSession(req);
-          if (s) return redirect(s.role === "admin" ? "/admin" : "/dashboard");
+          if (s) {
+            if (s.role === "admin") return redirect(isSuperTier(s.adminRole) && !s.totpVerified ? (s.admin.totp_enabled ? "/superadmin/totp" : "/superadmin/setup") : (isSuperTier(s.adminRole) ? "/superadmin" : "/admin"));
+            return redirect("/dashboard");
+          }
         }
         return new Response(Bun.file(file[0]), { headers: { "content-type": file[1] } });
       }

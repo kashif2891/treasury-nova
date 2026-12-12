@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Admin Login — TREASURY NOVA</title>
+<link rel="icon" type="image/png" href="/logo-icon.png?v=5">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="center">
+  <div class="card">
+    <div class="brand">
+      <img class="mark" src="/logo-mark.png?v=5" alt="TREASURY NOVA logo">
+      <div><h1>TREASURY NOVA</h1><span>SUPER ADMIN LOGIN</span></div>
+    </div>
+
+    <h2>Super admin login</h2>
+    <p class="sub">Step 1 of 2: email OTP. Step 2: authenticator app code.</p>
+
+    <div class="msg" id="msg"></div>
+
+    <form id="step1">
+      <div class="field">
+        <label for="email">Super admin email address</label>
+        <input id="email" type="email" placeholder="owner@gmail.com" autocomplete="email">
+      </div>
+      <button class="btn gold block" id="sendBtn" type="submit">Send OTP</button>
+    </form>
+
+    <form id="step2" style="display:none">
+      <div class="field">
+        <label for="code">6 digit OTP</label>
+        <input id="code" class="otp" inputmode="numeric" maxlength="6" placeholder="------" autocomplete="one-time-code">
+      </div>
+      <button class="btn gold block" type="submit">Verify OTP</button>
+      <button class="btn block" id="resendBtn" type="button" style="margin-top:10px" disabled>Resend OTP in 60s</button>
+      <button class="btn block" id="backBtn" type="button" style="margin-top:10px">Change email</button>
+    </form>
+
+    <p style="margin-top:18px;font-size:.74rem;color:var(--mute);text-align:center">
+      <a href="/login" style="color:var(--gold2)">Client login</a> · <a href="/admin/login" style="color:var(--gold2)">Admin login</a>
+    </p>
+    <p style="margin-top:6px;font-size:.74rem;color:var(--mute);text-align:center">
+      <a href="/" style="color:var(--gold2)">Back to plan page</a>
+    </p>
+  </div>
+</div>
+
+<script>
+const msg = document.getElementById('msg');
+const step1 = document.getElementById('step1');
+const step2 = document.getElementById('step2');
+let email = '';
+
+function say(text, type) {
+  msg.className = 'msg show ' + type;
+  msg.textContent = text;
+}
+
+document.getElementById('step1').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const m = document.getElementById('email').value.trim().toLowerCase();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(m)) return say('Enter a valid email address', 'err');
+  const btn = document.getElementById('sendBtn');
+  btn.disabled = true;
+  btn.textContent = 'Sending...';
+  try {
+    const res = await fetch('/api/otp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: m, portal: 'superadmin' })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not send OTP');
+    email = m;
+    step1.style.display = 'none';
+    step2.style.display = 'block';
+    document.getElementById('code').focus();
+    if (data.devCode) {
+      say('Email is not connected yet. Your OTP is ' + data.devCode, 'ok');
+      document.getElementById('code').value = data.devCode;
+    } else {
+      say('Code sent to ' + (data.sentTo || m) + '. Check the inbox and the spam folder.', 'ok');
+    }
+    startResendCountdown(60);
+  } catch (err) {
+    say(err.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Send OTP';
+  }
+});
+
+let resendTimer = null;
+function startResendCountdown(seconds) {
+  const btn = document.getElementById('resendBtn');
+  let remaining = seconds;
+  btn.disabled = true;
+  btn.textContent = 'Resend OTP in ' + remaining + 's';
+  clearInterval(resendTimer);
+  resendTimer = setInterval(() => {
+    remaining--;
+    if (remaining <= 0) { clearInterval(resendTimer); btn.disabled = false; btn.textContent = 'Resend OTP'; }
+    else btn.textContent = 'Resend OTP in ' + remaining + 's';
+  }, 1000);
+}
+document.getElementById('resendBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('resendBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/otp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, portal: 'superadmin' }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not resend OTP');
+    if (data.devCode) { say('Email is not connected yet. Your OTP is ' + data.devCode, 'ok'); document.getElementById('code').value = data.devCode; }
+    else say('Code sent to ' + (data.sentTo || email) + '. Check the inbox and the spam folder.', 'ok');
+    startResendCountdown(60);
+  } catch (err) { say(err.message, 'err'); btn.disabled = false; btn.textContent = 'Resend OTP'; }
+});
+document.getElementById('backBtn').addEventListener('click', () => {
+  step2.style.display = 'none';
+  step1.style.display = 'block';
+  msg.className = 'msg';
+});
+
+document.getElementById('step2').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = document.getElementById('code').value.trim();
+  if (code.length !== 6) return say('Enter the 6 digit OTP', 'err');
+  try {
+    const res = await fetch('/api/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, code, portal: 'superadmin' })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Login failed');
+    window.location.href = data.redirect;
+  } catch (err) {
+    say(err.message, 'err');
+  }
+});
+</script>
+</body>
+</html>

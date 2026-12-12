@@ -42,6 +42,7 @@
     <button class="tab" data-tab="settings">Settings</button>
     <button class="tab" data-tab="notifications">Notifications</button>
     <button class="tab" data-tab="health">Health</button>
+    <button class="tab" data-tab="admins" id="adminsTab" style="display:none">Admins</button>
   </div>
 
   <div id="overview" class="section active"></div>
@@ -54,6 +55,7 @@
   <div id="settings" class="section"></div>
   <div id="notifications" class="section"></div>
   <div id="health" class="section"></div>
+  <div id="admins" class="section"></div>
 </main>
 
 <script>
@@ -101,6 +103,7 @@ function loadTab(tab){
   if(tab==='settings') loadSettings();
   if(tab==='notifications') loadNotifsAdmin();
   if(tab==='health') loadHealth();
+  if(tab==='admins') loadAdminsAdmin();
 }
 
 async function load() { // initial
@@ -108,6 +111,13 @@ async function load() { // initial
   if (res.status === 401) { location.href = '/login'; return; }
   state = await res.json();
   $('who').innerHTML = `<b>${state.admin.name}</b>+91 ${state.admin.mobile}`;
+  // show admins tab for super tier
+  try {
+    const me = await (await fetch('/api/me')).json();
+    if (me.adminRole === 'owner' || me.adminRole === 'super_admin') {
+      $('adminsTab').style.display = '';
+    }
+  } catch(e){}
   renderOverview();
 }
 function renderOverview(){
@@ -512,6 +522,57 @@ async function loadHealth(){
     <p class="hint">${esc(d.message)}</p>
     <p class="hint">Admin actions require server-side authorization. All balances are computed from the ledger.</p>
   </div>`;
+}
+
+// Admins management (super tier)
+async function loadAdminsAdmin(){
+  const res = await fetch('/api/admin/admins'); const d = await res.json();
+  const el = document.getElementById('admins');
+  if(!res.ok){ el.innerHTML = '<div class="panel"><p class="hint">'+(d.error||'Not allowed')+'</p></div>'; return; }
+  el.innerHTML = `<div class="panel">
+    <h2>Admin accounts</h2>
+    <p class="hint">Only owner or super admin can create or change admin accounts.</p>
+    <form id="newAdmin" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:10px;align-items:end;margin-bottom:12px">
+      <div><label>Name</label><input id="adName" placeholder="Name"></div>
+      <div><label>Email</label><input id="adEmail" type="email" placeholder="admin@gmail.com"></div>
+      <div><label>Mobile</label><input id="adMobile" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
+      <div><label>Role</label><select id="adRole"><option value="admin">Admin</option><option value="manager">Manager</option><option value="super_admin">Super Admin</option></select></div>
+      <button class="btn gold" type="submit">Create</button>
+    </form>
+    <div class="tablebox"><table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Mobile</th><th>Role</th><th>Active</th><th>TOTP</th><th>Action</th></tr></thead><tbody>
+      ${d.admins.map(a=>`<tr>
+        <td>${a.id}</td><td>${esc(a.name)}</td><td>${esc(a.email||'')}</td><td>${a.mobile}</td><td>${esc(a.role)}</td><td>${a.active?'Yes':'No'}</td><td>${a.totp_enabled?'On':'Off'}</td>
+        <td>
+          <select onchange="changeAdminRole(${a.id}, this.value)">
+            <option value="">Change role</option>
+            <option value="admin">Admin</option><option value="manager">Manager</option>
+            <option value="super_admin">Super Admin</option>
+          </select>
+          <button class="btn sm ${a.active?'danger':''}" onclick="toggleAdminStatus(${a.id}, ${a.active?0:1})">${a.active?'Suspend':'Activate'}</button>
+        </td>
+      </tr>`).join('')}
+    </tbody></table></div>
+  </div>`;
+  document.getElementById('newAdmin').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const r = await fetch('/api/admin/admins',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:$('adName').value,email:$('adEmail').value,mobile:$('adMobile').value,role:$('adRole').value})});
+    const o = await r.json();
+    if(!r.ok) return say(o.error,'err');
+    say('Admin account created','ok'); loadAdminsAdmin();
+  });
+}
+async function changeAdminRole(id, role){
+  if(!role) return;
+  const r = await fetch(`/api/admin/admins/${id}/role`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({role})});
+  const o = await r.json();
+  if(!r.ok) return say(o.error,'err');
+  say('Role updated','ok'); loadAdminsAdmin();
+}
+async function toggleAdminStatus(id, active){
+  const r = await fetch(`/api/admin/admins/${id}/status`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({active: !!active})});
+  const o = await r.json();
+  if(!r.ok) return say(o.error,'err');
+  say('Status updated','ok'); loadAdminsAdmin();
 }
 
 // Referral admin summary

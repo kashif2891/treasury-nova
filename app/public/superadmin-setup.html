@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up authenticator — TREASURY NOVA</title>
+<link rel="icon" type="image/png" href="/logo-icon.png?v=5">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="center">
+  <div class="card">
+    <div class="brand">
+      <img class="mark" src="/logo-mark.png?v=5" alt="TREASURY NOVA logo">
+      <div><h1>TREASURY NOVA</h1><span>SUPER ADMIN · SETUP</span></div>
+    </div>
+
+    <h2>Set up authenticator app</h2>
+    <p class="sub">Scan the secret below in Google Authenticator, Authy or any TOTP app. Then enter the 6 digit code to confirm.</p>
+
+    <div class="msg" id="msg"></div>
+
+    <div id="secretBox" class="panel" style="margin:12px 0">
+      <p class="hint">Loading secret...</p>
+    </div>
+
+    <form id="f">
+      <div class="field">
+        <label for="code">6 digit code from app</label>
+        <input id="code" class="otp" inputmode="numeric" maxlength="6" placeholder="------" autocomplete="one-time-code">
+      </div>
+      <button class="btn gold block" type="submit">Confirm and enable</button>
+    </form>
+
+    <div id="recoveryBox" style="display:none;margin-top:14px">
+      <h3>Recovery codes (save these now)</h3>
+      <p class="hint">Each code works once. Store them in a safe place.</p>
+      <pre id="recoveryCodes" style="background:var(--navy2);padding:10px;border-radius:8px;font-size:.85rem"></pre>
+      <button class="btn gold block" id="doneBtn" style="margin-top:10px">Done</button>
+    </div>
+
+    <p style="margin-top:18px;font-size:.74rem;color:var(--mute);text-align:center">
+      <a href="/superadmin/login" style="color:var(--gold2)">Back to login</a>
+    </p>
+  </div>
+</div>
+
+<script>
+const msg = document.getElementById('msg');
+function say(text, type) { msg.className = 'msg show ' + type; msg.textContent = text; }
+
+async function loadSecret() {
+  try {
+    const res = await fetch('/api/superadmin/totp/setup');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not load setup');
+    if (data.enabled) {
+      document.getElementById('secretBox').innerHTML = '<p class="hint">TOTP already enabled. You can log in.</p>';
+      return;
+    }
+    document.getElementById('secretBox').innerHTML = `
+      <p class="hint">Secret (manual entry):</p>
+      <div style="font-family:monospace;font-size:1.1rem;letter-spacing:2px;margin:8px 0;word-break:break-all">${data.secret}</div>
+      <p class="hint" style="font-size:.75rem">otpauth: ${data.otpauth}</p>`;
+  } catch (err) {
+    say(err.message, 'err');
+  }
+}
+loadSecret();
+
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = document.getElementById('code').value.trim();
+  try {
+    const res = await fetch('/api/superadmin/totp/enable', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Enable failed');
+    document.getElementById('recoveryCodes').textContent = (data.recoveryCodes || []).join('\\n');
+    document.getElementById('recoveryBox').style.display = 'block';
+    document.getElementById('f').style.display = 'none';
+    say('Authenticator enabled.', 'ok');
+  } catch (err) {
+    say(err.message, 'err');
+  }
+});
+
+document.getElementById('doneBtn').addEventListener('click', () => {
+  window.location.href = '/superadmin';
+});
+</script>
+</body>
+</html>
