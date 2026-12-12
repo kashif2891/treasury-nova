@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Account — TREASURY NOVA</title>
+<link rel="icon" type="image/png" href="/logo-icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<header>
+  <div class="head">
+    <div class="brand">
+      <img class="mark" src="/logo-mark.png" alt="TREASURY NOVA logo">
+      <div><h1>TREASURY NOVA</h1><span>CLIENT PANEL</span></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:14px">
+      <div class="who" id="who"></div>
+      <a class="btn sm" href="/logout">Logout</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" id="app">
+  <div class="panel"><p class="hint">Loading your account...</p></div>
+</main>
+
+<script>
+const app = document.getElementById('app');
+const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const dmy = (ts) => new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+function subCard(s, isActive) {
+  return `
+  <div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div>
+        <h2>${s.package} package ${isActive ? '' : '<span class="tag done" style="margin-left:8px">Completed</span>'}</h2>
+        <p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p>
+      </div>
+      <span class="tag ${s.stopped ? 'done' : 'active'}">${s.stopped ? 'Trading stopped · 3x done' : 'Trading active'}</span>
+    </div>
+
+    <div class="grid g4" style="margin-top:16px">
+      <div class="stat"><small>Total paid</small><b>${fmt(s.amount)}</b></div>
+      <div class="stat"><small>Subscription 30%</small><b>${fmt(s.fee)}</b></div>
+      <div class="stat"><small>Trading 70%</small><b>${fmt(s.trading)}</b></div>
+      <div class="stat"><small>One time bonus 5%</small><b>${fmt(s.bonus)}</b></div>
+    </div>
+
+    <h3>Progress to 3x target</h3>
+    <div class="progress ${s.stopped ? 'complete' : ''}"><i style="width:${s.progress}%"></i></div>
+    <div class="prow"><span>Your profit so far: <b style="color:var(--gold2)">${fmt(s.earned)}</b></span><span>Target ${fmt(s.target)} · ${s.progress}%</span></div>
+    <div class="prow"><span>${s.stopped ? 'Target reached. Trading is stopped.' : 'Left to reach 3x: ' + fmt(s.remaining)}</span><span>${s.tradeCount} trade${s.tradeCount === 1 ? '' : 's'}</span></div>
+
+    <h3>Split of this account</h3>
+    <div class="grid g4">
+      <div class="stat up"><small>Your share 70%</small><b>${fmt(s.earned)}</b></div>
+      <div class="stat"><small>Company 20%</small><b>${fmt(s.company)}</b></div>
+      <div class="stat"><small>Referral 10%</small><b>${fmt(s.referral)}</b></div>
+      <div class="stat ${s.lossDays ? 'down' : ''}"><small>Loss days</small><b>${s.lossDays}</b></div>
+    </div>
+  </div>`;
+}
+
+function render(d) {
+  const t = d.totals;
+  const a = d.active;
+
+  document.getElementById('who').innerHTML = `<b>${d.user.name}</b>+91 ${d.user.mobile}`;
+
+  const banner = a
+    ? `<div class="banner live"><span class="dot"></span>Trading is active. Your profit share is ${a.progress}% of the 3x target.</div>`
+    : d.subscriptions.length
+      ? `<div class="banner done">3x target complete. Trading is stopped for this account.</div>`
+      : `<div class="banner" style="border:1px solid var(--line);color:var(--mute)">No package added yet. Contact the admin to start.</div>`;
+
+  const trades = d.trades.length
+    ? `<div class="tablebox"><table>
+        <thead><tr><th>Date</th><th>Result</th><th>Your share 70%</th><th>Company 20%</th><th>Referral 10%</th></tr></thead>
+        <tbody>${d.trades.map(tr => `
+          <tr>
+            <td>${tr.trade_date}</td>
+            <td style="color:${tr.pnl >= 0 ? 'var(--up)' : 'var(--down)'};font-weight:600">${tr.pnl >= 0 ? '+' : '−'}${fmt(Math.abs(tr.pnl))}</td>
+            <td>${fmt(tr.customer)}</td>
+            <td>${fmt(tr.company)}</td>
+            <td>${fmt(tr.referral)}</td>
+          </tr>`).join('')}
+        </tbody></table></div>`
+    : '<p class="hint">No trades posted yet.</p>';
+
+  app.innerHTML = `
+    ${banner}
+
+    <div class="panel">
+      <h2>My details</h2>
+      <p class="hint">Mobile verified by OTP</p>
+      <div class="grid g4">
+        <div class="stat"><small>Client</small><b style="font-size:1rem">${d.user.name}</b></div>
+        <div class="stat"><small>Mobile</small><b style="font-size:1rem">+91 ${d.user.mobile}</b></div>
+        <div class="stat"><small>Packages</small><b>${d.subscriptions.length}</b></div>
+        <div class="stat"><small>Total trades</small><b>${t.trades}</b></div>
+      </div>
+      <h3>Live account movement</h3>
+      <canvas class="spark" id="spark"></canvas>
+      <div class="grid g4" style="margin-top:14px">
+        <div class="stat gold"><small>Total invested</small><b>${fmt(t.invested)}</b></div>
+        <div class="stat up"><small>Your total profit</small><b>${fmt(t.earned)}</b></div>
+        <div class="stat"><small>Bonus released</small><b>${fmt(t.bonus)}</b></div>
+        <div class="stat"><small>Company 20%</small><b>${fmt(t.company)}</b></div>
+      </div>
+    </div>
+
+    ${d.subscriptions.map(s => subCard(s, a && a.id === s.id)).join('')}
+
+    <div class="panel">
+      <h2>Trade history</h2>
+      <p class="hint">Profit is shared 70% you · 20% company · 10% referral. A loss day pays you 0.</p>
+      ${trades}
+    </div>
+  `;
+
+  drawSpark(d);
+}
+
+/* simple animated sparkline of cumulative profit */
+function drawSpark(d) {
+  const cv = document.getElementById('spark');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = 110;
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const trades = [...d.trades].reverse();
+  const points = [0];
+  let acc = 0;
+  trades.forEach(t => { acc += t.customer; points.push(acc); });
+  if (points.length < 2) points.push(0);
+  const max = Math.max(...points, 1);
+
+  let step = 0;
+  const total = points.length;
+  function frame() {
+    step = Math.min(total, step + Math.max(0.08, total / 70));
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.strokeStyle = 'rgba(212,175,55,.1)';
+    for (let g = 0; g < 3; g++) {
+      const y = (H / 3) * g + .5;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    const n = Math.max(2, Math.floor(step));
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = (W / (total - 1)) * i;
+      const y = H - 8 - (points[i] / max) * (H - 20);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.strokeStyle = '#f3d98a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.lineTo((W / (total - 1)) * (n - 1), H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(212,175,55,.28)');
+    grad.addColorStop(1, 'rgba(212,175,55,0)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    if (step < total) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+fetch('/api/user/me')
+  .then(r => { if (r.status === 401) location.href = '/login'; return r.json(); })
+  .then(d => { if (d.user) render(d); })
+  .catch(() => { app.innerHTML = '<div class="panel"><p class="hint">Could not load your account. Reload the page.</p></div>'; });
+</script>
+</body>
+</html>

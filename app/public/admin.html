@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — TREASURY NOVA</title>
+<link rel="icon" type="image/png" href="/logo-icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<header>
+  <div class="head">
+    <div class="brand">
+      <img class="mark" src="/logo-mark.png" alt="TREASURY NOVA logo">
+      <div><h1>TREASURY NOVA</h1><span>ADMIN PANEL</span></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:14px">
+      <div class="who" id="who"></div>
+      <a class="btn sm" href="/logout">Logout</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="msg" id="msg"></div>
+
+  <div class="grid g4" id="stats" style="margin-bottom:18px"></div>
+
+  <div class="grid g2">
+    <div class="panel">
+      <h2>New client</h2>
+      <p class="hint">Create the account first. The client then logs in with a code sent to this email.</p>
+      <form id="f-user">
+        <div class="field"><label>Client name</label><input id="u-name" placeholder="Full name"></div>
+        <div class="field"><label>Mobile number</label><input id="u-mobile" inputmode="numeric" maxlength="10" placeholder="9876543210"></div>
+        <div class="field"><label>Client email (login code goes here)</label><input id="u-email" type="email" placeholder="client@gmail.com"></div>
+        <button class="btn gold block" type="submit">Create client</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>How the money moves</h2>
+      <p class="hint">Rules the panel applies automatically</p>
+      <div class="grid" style="gap:10px;font-size:.84rem">
+        <div class="stat"><small>Subscription fee</small><b style="font-size:.95rem">30% of the amount (company keeps it)</b></div>
+        <div class="stat"><small>Trading capital</small><b style="font-size:.95rem">70% of the amount</b></div>
+        <div class="stat"><small>One time bonus</small><b style="font-size:.95rem">5% of trading capital</b></div>
+        <div class="stat"><small>3x target</small><b style="font-size:.95rem">Trading capital × 3 · then trading stops</b></div>
+        <div class="stat"><small>Profit split</small><b style="font-size:.95rem">Client 70% · Company 20% · Referral 10%</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Clients</h2>
+    <p class="hint">Click a row to open the client and post results</p>
+    <div id="users"></div>
+  </div>
+
+  <div id="detail"></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const dmy = (ts) => (ts ? new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+
+let state = null;
+let selected = null;
+
+function say(text, type) {
+  const m = $('msg');
+  m.className = 'msg show ' + (type || 'ok');
+  m.textContent = text;
+  clearTimeout(m._t);
+  m._t = setTimeout(() => { m.className = 'msg'; }, 5000);
+}
+
+async function load() {
+  const res = await fetch('/api/admin/overview');
+  if (res.status === 401) { location.href = '/login'; return; }
+  state = await res.json();
+  $('who').innerHTML = `<b>${state.admin.name}</b>+91 ${state.admin.mobile}`;
+  renderStats();
+  renderUsers();
+  renderDetail();
+}
+
+function renderStats() {
+  const s = state.stats;
+  $('stats').innerHTML = `
+    <div class="stat"><small>Clients</small><b>${s.users}</b></div>
+    <div class="stat up"><small>Active trading</small><b>${s.active}</b></div>
+    <div class="stat gold"><small>Total invested</small><b>${fmt(s.invested)}</b></div>
+    <div class="stat"><small>Company earnings</small><b>${fmt(s.company)}</b></div>`;
+}
+
+function renderUsers() {
+  if (!state.users.length) {
+    $('users').innerHTML = '<p class="hint">No clients yet. Create the first one above.</p>';
+    return;
+  }
+  $('users').innerHTML = `
+    <div class="tablebox"><table>
+      <thead><tr><th>Client</th><th>Mobile</th><th>Email</th><th>Package</th><th>Trading</th><th>Client profit</th><th>3x progress</th><th>Status</th></tr></thead>
+      <tbody>${state.users.map(u => `
+        <tr class="click ${selected === u.id ? 'sel' : ''}" data-id="${u.id}">
+          <td><b>${u.name}</b></td>
+          <td>+91 ${u.mobile}</td>
+          <td>${u.email || '<span class="tag none">no email</span>'}</td>
+          <td>${u.package}</td>
+          <td>${u.trading ? fmt(u.trading) : '—'}</td>
+          <td style="color:var(--gold2)">${fmt(u.earned)}</td>
+          <td>${u.target ? u.progress + '%' : '—'}</td>
+          <td><span class="tag ${u.status === 'active' ? 'active' : u.status === 'completed' ? 'done' : 'none'}">${u.status}</span></td>
+        </tr>`).join('')}
+      </tbody></table></div>`;
+  document.querySelectorAll('tr.click').forEach(tr => {
+    tr.addEventListener('click', () => { selected = Number(tr.dataset.id); renderUsers(); renderDetail(); });
+  });
+}
+
+function subBlock(u, s) {
+  return `
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2>${s.package} · ${fmt(s.amount)}</h2>
+          <p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p>
+        </div>
+        <span class="tag ${s.stopped ? 'done' : 'active'}">${s.stopped ? 'Trading stopped · 3x done' : 'Active'}</span>
+      </div>
+
+      <div class="grid g4" style="margin-top:14px">
+        <div class="stat"><small>Subscription 30%</small><b>${fmt(s.fee)}</b></div>
+        <div class="stat"><small>Trading 70%</small><b>${fmt(s.trading)}</b></div>
+        <div class="stat"><small>Client profit</small><b>${fmt(s.earned)}</b></div>
+        <div class="stat gold"><small>3x target</small><b>${fmt(s.target)}</b></div>
+      </div>
+
+      <div class="progress ${s.stopped ? 'complete' : ''}"><i style="width:${s.progress}%"></i></div>
+      <div class="prow"><span>${s.stopped ? '3x reached. Client is out.' : 'Left to 3x: ' + fmt(s.remaining)}</span><span>${s.progress}%</span></div>
+
+      <div class="grid g4" style="margin-top:14px">
+        <div class="stat"><small>Company 20%</small><b>${fmt(s.company)}</b></div>
+        <div class="stat"><small>Referral 10%</small><b>${fmt(s.referral)}</b></div>
+        <div class="stat"><small>Loss days</small><b>${s.lossDays}</b></div>
+        <div class="stat"><small>Bonus 5%</small><b>${fmt(s.bonus)} ${s.bonusPaid ? '<span class="tag done">paid</span>' : '<span class="tag none">pending</span>'}</b></div>
+      </div>
+
+      ${s.stopped ? '' : `
+      <h3>Post today's result</h3>
+      <form class="trade-form" data-sub="${s.id}" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+        <div><label>Date</label><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div><label>Profit or loss (₹, minus for loss)</label><input name="pnl" inputmode="decimal" placeholder="e.g. 250 or -120"></div>
+        <button class="btn gold" type="submit">Add</button>
+      </form>`}
+
+      ${!s.bonusPaid && !s.stopped ? `<button class="btn sm" data-bonus="${s.id}" style="margin-top:12px">Release 5% bonus (${fmt(s.bonus)})</button>` : ''}
+    </div>`;
+}
+
+function renderDetail() {
+  const box = $('detail');
+  if (!selected) { box.innerHTML = ''; return; }
+  const u = state.users.find(x => x.id === selected);
+  if (!u) { box.innerHTML = ''; return; }
+
+  box.innerHTML = `
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2>${u.name}</h2>
+          <p class="hint">+91 ${u.mobile} · ${u.email || 'no email'} · joined ${dmy(u.createdAt)}</p>
+        </div>
+        <button class="btn sm" id="closeDetail">Close</button>
+      </div>
+      <div class="grid g4" style="margin-top:14px">
+        <div class="stat"><small>Total invested</small><b>${fmt(u.totals.invested)}</b></div>
+        <div class="stat up"><small>Client profit</small><b>${fmt(u.totals.earned)}</b></div>
+        <div class="stat"><small>Company</small><b>${fmt(u.totals.company)}</b></div>
+        <div class="stat"><small>Referral</small><b>${fmt(u.totals.referral)}</b></div>
+      </div>
+
+      <h3>Login email</h3>
+      <p class="hint">The login code goes to this address</p>
+      <form id="f-email" style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
+        <div><label>Client email</label><input id="u-edit-email" type="email" value="${u.email || ''}" placeholder="client@gmail.com"></div>
+        <button class="btn" type="submit">Save email</button>
+      </form>
+
+      <h3>Add a package</h3>
+      <form id="f-sub" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+        <div><label>Package</label>
+          <select id="pkg">
+            <option value="Starter">Starter · ₹10,000</option>
+            <option value="Silver">Silver · ₹24,000</option>
+            <option value="Gold">Gold · ₹49,000</option>
+            <option value="Platinum">Platinum · ₹99,000</option>
+            <option value="Custom">Custom amount</option>
+          </select>
+        </div>
+        <div><label>Amount (₹)</label><input id="pkg-amount" inputmode="decimal" value="10000"></div>
+        <button class="btn gold" type="submit">Add package</button>
+      </form>
+    </div>
+
+    ${u.subscriptions.map(s => subBlock(u, s)).join('') || ''}
+  `;
+
+  $('closeDetail').addEventListener('click', () => { selected = null; renderUsers(); renderDetail(); });
+
+  $('f-email').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: $('u-edit-email').value })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      say('Login email saved: ' + data.email, 'ok');
+      await load();
+    } catch (err) { say(err.message, 'err'); }
+  });
+
+  $('pkg').addEventListener('change', (e) => {
+    const map = { Starter: 10000, Silver: 24000, Gold: 49000, Platinum: 99000 };
+    if (map[e.target.value]) $('pkg-amount').value = map[e.target.value];
+    else { $('pkg-amount').value = ''; $('pkg-amount').focus(); }
+  });
+
+  $('f-sub').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}/subscription`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ package: $('pkg').value, amount: Number($('pkg-amount').value) })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      say(`Package added. Trading ${fmt(data.trading)}, 3x target ${fmt(data.target)}.`, 'ok');
+      await load();
+    } catch (err) { say(err.message, 'err'); }
+  });
+
+  document.querySelectorAll('.trade-form').forEach(f => {
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const subId = f.dataset.sub;
+      const data = Object.fromEntries(new FormData(f).entries());
+      try {
+        const res = await fetch(`/api/admin/subs/${subId}/trade`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ date: data.date, pnl: Number(data.pnl) })
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error);
+        say(out.after.stopped
+          ? 'Result saved. 3x target reached, trading stopped for this account.'
+          : `Result saved. Client profit now ${fmt(out.after.earned)} of ${fmt(out.after.target)}.`, 'ok');
+        await load();
+      } catch (err) { say(err.message, 'err'); }
+    });
+  });
+
+  document.querySelectorAll('[data-bonus]').forEach(b => {
+    b.addEventListener('click', async () => {
+      try {
+        const res = await fetch(`/api/admin/subs/${b.dataset.bonus}/bonus`, { method: 'POST' });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error);
+        say(`Bonus ${fmt(out.bonus)} released to the client.`, 'ok');
+        await load();
+      } catch (err) { say(err.message, 'err'); }
+    });
+  });
+}
+
+$('f-user').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const res = await fetch('/api/admin/users', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: $('u-name').value, mobile: $('u-mobile').value, email: $('u-email').value })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    say('Client created. They can login with the code sent to their email.', 'ok');
+    $('u-name').value = '';
+    $('u-mobile').value = '';
+    $('u-email').value = '';
+    await load();
+  } catch (err) { say(err.message, 'err'); }
+});
+
+load();
+</script>
+</body>
+</html>

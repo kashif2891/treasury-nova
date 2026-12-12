@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TREASURY NOVA — Investment Plan</title>
+<link rel="icon" type="image/png" href="/logo-icon.png">
+<style>
+  :root{
+    --navy:#080e1a; --navy2:#0f1a2e; --card:#121f36;
+    --line:rgba(212,175,55,.22); --gold:#d4af37; --gold2:#f3d98a;
+    --txt:#e8eef8; --mute:#93a3bb; --up:#22c55e; --down:#ef4444;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--navy);color:var(--txt);line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+  a{color:inherit;text-decoration:none}
+
+  header{border-bottom:1px solid var(--line);background:rgba(8,14,26,.92);position:sticky;top:0;z-index:20;backdrop-filter:blur(8px)}
+  .head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;max-width:1120px;margin:0 auto;gap:14px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .mark{width:60px;height:60px;display:block;flex:none;background:radial-gradient(circle at 50% 40%,rgba(212,175,55,.22),rgba(212,175,55,0) 70%);filter:drop-shadow(0 4px 12px rgba(212,175,55,.38))}
+  .hero-mark{width:132px;height:132px;display:block;margin:0 auto 18px;background:radial-gradient(circle at 50% 40%,rgba(212,175,55,.26),rgba(212,175,55,0) 68%);filter:drop-shadow(0 10px 26px rgba(212,175,55,.32))}
+  .brand h1{font-size:1.1rem;letter-spacing:.14em;font-weight:700}
+  .brand span{display:block;font-size:.6rem;letter-spacing:.28em;color:var(--gold);font-weight:600;margin-top:-2px}
+  .btn{border:1px solid var(--line);background:var(--navy2);color:var(--txt);border-radius:10px;padding:9px 18px;font-size:.83rem;font-weight:600;cursor:pointer;transition:.2s}
+  .btn:hover{border-color:var(--gold);color:var(--gold2)}
+  .btn.gold{background:linear-gradient(145deg,var(--gold2),#b8912f);color:#161001;border-color:transparent}
+
+  .hero{padding:56px 0 34px;text-align:center;position:relative;overflow:hidden}
+  .hero:before{content:"";position:absolute;inset:-30% 15% 45%;background:radial-gradient(circle,rgba(212,175,55,.16),transparent 62%);pointer-events:none}
+  .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:6px 16px;font-size:.7rem;letter-spacing:.16em;color:var(--gold2);text-transform:uppercase;font-weight:600;background:rgba(212,175,55,.06)}
+  .hero h2{font-size:clamp(1.9rem,5vw,3.1rem);line-height:1.18;margin:18px 0 14px;font-weight:700;letter-spacing:-.5px}
+  .hero h2 em{font-style:normal;color:var(--gold)}
+  .hero p{color:var(--mute);max-width:640px;margin:0 auto;font-size:.98rem}
+  .chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:24px}
+  .chip{border:1px solid var(--line);border-radius:10px;padding:9px 16px;font-size:.8rem;background:var(--navy2)}
+  .chip b{color:var(--gold)}
+
+  /* trading animation: fixed full screen background, no box */
+  canvas#chart{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;opacity:.22;pointer-events:none;display:block}
+  header,.hero,section,footer{position:relative;z-index:1}
+  .live{margin-top:34px;background:none;border:none}
+  .live-top{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
+  .live-top .lbl{font-size:.68rem;letter-spacing:.2em;text-transform:uppercase;color:var(--mute)}
+  .live-top .val{font-size:1.05rem;font-weight:700;color:var(--gold2)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--up);display:inline-block;margin-right:7px;animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.8)}}
+  .live-foot{padding:14px 0 0}
+  .bar{height:10px;border-radius:999px;background:#0a1322;border:1px solid var(--line);overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#b8912f,var(--gold2));transition:width .6s ease}
+  .live-foot .row{display:flex;justify-content:space-between;font-size:.76rem;color:var(--mute);margin-top:8px}
+
+  section{padding:50px 0}
+  .stitle{text-align:center;margin-bottom:32px}
+  .stitle h3{font-size:clamp(1.3rem,3vw,1.75rem);font-weight:700}
+  .stitle p{color:var(--mute);font-size:.88rem;margin-top:6px}
+  .stitle h3:after{content:"";display:block;width:56px;height:2px;margin:13px auto 0;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+
+  .pkgs{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+  .pkg{background:linear-gradient(180deg,var(--card),var(--navy2));border:1px solid var(--line);border-radius:16px;padding:24px 20px;position:relative;transition:.25s;display:flex;flex-direction:column}
+  .pkg:hover{transform:translateY(-4px);border-color:rgba(212,175,55,.55);box-shadow:0 14px 34px rgba(0,0,0,.45)}
+  .pkg.best{border-color:var(--gold);box-shadow:0 0 0 1px rgba(212,175,55,.35),0 16px 40px rgba(212,175,55,.12)}
+  .badge{position:absolute;top:-11px;left:50%;transform:translateX(-50%);background:linear-gradient(145deg,var(--gold2),#b8912f);color:#161001;font-size:.6rem;font-weight:800;letter-spacing:.14em;padding:4px 12px;border-radius:999px;white-space:nowrap}
+  .pkg .name{font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);font-weight:700}
+  .pkg .price{font-size:1.8rem;font-weight:700;margin:8px 0 2px;letter-spacing:-.5px}
+  .pkg .sub{font-size:.74rem;color:var(--mute);margin-bottom:14px}
+  .rows{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:9px;font-size:.83rem}
+  .row{display:flex;justify-content:space-between;gap:8px}
+  .row span{color:var(--mute)}
+  .row b{font-weight:600}
+  .row.hl b{color:var(--gold2)}
+  .pkg .foot{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);font-size:.71rem;color:var(--mute);text-align:center}
+
+  .tablebox{border:1px solid var(--line);border-radius:14px;overflow:auto;background:var(--navy2)}
+  table{width:100%;border-collapse:collapse;min-width:660px;font-size:.87rem}
+  thead th{background:#0b1526;color:var(--gold2);font-weight:700;font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;padding:14px 16px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+  tbody td{padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.05)}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:rgba(212,175,55,.05)}
+  td.p{font-weight:700;color:var(--gold)}
+  td.t{font-weight:700}
+
+  .rules{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  .rule{display:flex;gap:14px;background:var(--navy2);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .num{flex:0 0 26px;height:26px;border-radius:8px;background:rgba(212,175,55,.14);color:var(--gold2);display:grid;place-items:center;font-size:.74rem;font-weight:800}
+  .rule p{font-size:.85rem}
+  .rule p small{display:block;color:var(--mute);font-size:.77rem;margin-top:2px}
+
+  .example{background:linear-gradient(135deg,#12203a,#0b1526);border:1px solid var(--line);border-radius:16px;padding:28px}
+  .flow{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;text-align:center;min-width:150px}
+  .step small{display:block;font-size:.68rem;color:var(--mute);letter-spacing:.1em;text-transform:uppercase}
+  .step b{display:block;font-size:1.22rem;margin-top:4px}
+  .step.gold b{color:var(--gold)}
+  .arrow{color:var(--gold);font-size:1.3rem}
+
+  footer{border-top:1px solid var(--line);padding:30px 0;text-align:center;color:var(--mute);font-size:.77rem}
+  footer b{color:var(--gold2);letter-spacing:.1em}
+  .disc{max-width:760px;margin:10px auto 0;font-size:.72rem;line-height:1.7}
+
+  @media(max-width:900px){.pkgs{grid-template-columns:repeat(2,1fr)}.rules{grid-template-columns:1fr}}
+  @media(max-width:560px){.pkgs{grid-template-columns:1fr}.hero{padding:40px 0 24px}section{padding:36px 0}.hero-mark{width:92px;height:92px}.mark{width:52px;height:52px}}
+</style>
+</head>
+<body>
+
+<canvas id="chart"></canvas>
+
+<header>
+  <div class="head">
+    <div class="brand">
+      <img class="mark" src="/logo-mark.png" alt="TREASURY NOVA logo">
+      <div><h1>TREASURY NOVA</h1><span>INVESTMENT PLAN</span></div>
+    </div>
+    <div style="display:flex;gap:10px">
+      <a class="btn" href="/admin">Admin Login</a>
+      <a class="btn gold" href="/login">Client Login</a>
+    </div>
+  </div>
+</header>
+
+<div class="hero wrap">
+  <img class="hero-mark" src="/logo-mark.png" alt="TREASURY NOVA logo">
+  <div class="pill">4 Packages · No Time Limit</div>
+  <h2>Put in your capital, take profit,<br><em>exit at 3x</em></h2>
+  <p>A 30% subscription fee and 70% trading capital. Daily ROI only on profit days. Withdraw profit every month. Trading capital is released only at 3x.</p>
+  <div class="chips">
+    <div class="chip"><b>6</b> Month Lock</div>
+    <div class="chip"><b>70/20/10</b> Profit Split</div>
+    <div class="chip"><b>5%</b> One Time Bonus</div>
+    <div class="chip"><b>3x</b> Target</div>
+  </div>
+
+  <div class="live">
+    <div class="live-top">
+      <span class="dot"></span><span class="lbl">Live trading simulation</span>
+      <div class="val" id="pnl">₹0</div>
+    </div>
+    <div class="live-foot">
+      <div class="bar"><i id="barFill"></i></div>
+      <div class="row"><span>Trading capital ₹7,000</span><span>3x target ₹21,000</span></div>
+      <div class="row"><span id="barText">Progress to 3x target</span><span id="barPct">0%</span></div>
+    </div>
+  </div>
+</div>
+
+<section class="wrap">
+  <div class="stitle">
+    <h3>4 Packages</h3>
+    <p>Choose the package that fits your capacity</p>
+  </div>
+  <div class="pkgs">
+    <div class="pkg">
+      <div class="name">Starter</div>
+      <div class="price">₹10,000</div>
+      <div class="sub">Total investment</div>
+      <div class="rows">
+        <div class="row"><span>Subscription 30%</span><b>₹3,000</b></div>
+        <div class="row"><span>Trading 70%</span><b>₹7,000</b></div>
+        <div class="row"><span>One time bonus 5%</span><b>₹350</b></div>
+        <div class="row hl"><span>3x target</span><b>₹21,000</b></div>
+      </div>
+      <div class="foot">6 month lock · No time limit</div>
+    </div>
+    <div class="pkg">
+      <div class="name">Silver</div>
+      <div class="price">₹24,000</div>
+      <div class="sub">Total investment</div>
+      <div class="rows">
+        <div class="row"><span>Subscription 30%</span><b>₹7,200</b></div>
+        <div class="row"><span>Trading 70%</span><b>₹16,800</b></div>
+        <div class="row"><span>One time bonus 5%</span><b>₹840</b></div>
+        <div class="row hl"><span>3x target</span><b>₹50,400</b></div>
+      </div>
+      <div class="foot">6 month lock · No time limit</div>
+    </div>
+    <div class="pkg best">
+      <div class="badge">MOST POPULAR</div>
+      <div class="name">Gold</div>
+      <div class="price">₹49,000</div>
+      <div class="sub">Total investment</div>
+      <div class="rows">
+        <div class="row"><span>Subscription 30%</span><b>₹14,700</b></div>
+        <div class="row"><span>Trading 70%</span><b>₹34,300</b></div>
+        <div class="row"><span>One time bonus 5%</span><b>₹1,715</b></div>
+        <div class="row hl"><span>3x target</span><b>₹1,02,900</b></div>
+      </div>
+      <div class="foot">6 month lock · No time limit</div>
+    </div>
+    <div class="pkg">
+      <div class="name">Platinum</div>
+      <div class="price">₹99,000</div>
+      <div class="sub">Total investment</div>
+      <div class="rows">
+        <div class="row"><span>Subscription 30%</span><b>₹29,700</b></div>
+        <div class="row"><span>Trading 70%</span><b>₹69,300</b></div>
+        <div class="row"><span>One time bonus 5%</span><b>₹3,465</b></div>
+        <div class="row hl"><span>3x target</span><b>₹2,07,900</b></div>
+      </div>
+      <div class="foot">6 month lock · No time limit</div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="stitle">
+    <h3>All Numbers In One Table</h3>
+    <p>Total paid, the split, and the 3x target</p>
+  </div>
+  <div class="tablebox">
+    <table>
+      <thead>
+        <tr><th>Package</th><th>Total Paid</th><th>Subscription 30%</th><th>Trading 70%</th><th>One Time Bonus 5%</th><th>3x Target</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="p">Starter</td><td class="t">₹10,000</td><td>₹3,000</td><td>₹7,000</td><td>₹350</td><td class="p">₹21,000</td></tr>
+        <tr><td class="p">Silver</td><td class="t">₹24,000</td><td>₹7,200</td><td>₹16,800</td><td>₹840</td><td class="p">₹50,400</td></tr>
+        <tr><td class="p">Gold</td><td class="t">₹49,000</td><td>₹14,700</td><td>₹34,300</td><td>₹1,715</td><td class="p">₹1,02,900</td></tr>
+        <tr><td class="p">Platinum</td><td class="t">₹99,000</td><td>₹29,700</td><td>₹69,300</td><td>₹3,465</td><td class="p">₹2,07,900</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="stitle">
+    <h3>Final Rules</h3>
+    <p>Every point is fixed, nothing is open</p>
+  </div>
+  <div class="rules">
+    <div class="rule"><div class="num">1</div><div><p>Subscription 30%<small>This is the company fee. It is not refundable.</small></p></div></div>
+    <div class="rule"><div class="num">2</div><div><p>Trading 70%<small>Locked until 3x is reached. The 6 month lock ends after that.</small></p></div></div>
+    <div class="rule"><div class="num">3</div><div><p>Daily ROI<small>Paid only on profit days. A loss day pays 0.</small></p></div></div>
+    <div class="rule"><div class="num">4</div><div><p>Profit split<small>Customer 70% · Company 20% · Direct referral 10%</small></p></div></div>
+    <div class="rule"><div class="num">5</div><div><p>Referral<small>First level direct only. No second level.</small></p></div></div>
+    <div class="rule"><div class="num">6</div><div><p>One time bonus 5%<small>On trading capital only, after 1 month. Paid to the customer and to the person who referred them.</small></p></div></div>
+    <div class="rule"><div class="num">7</div><div><p>Withdrawal<small>Profit can be withdrawn every month. Capital is released only at 3x.</small></p></div></div>
+    <div class="rule"><div class="num">8</div><div><p>Exit at 3x<small>When the account reaches 3x, trading stops and the client exits. There is no time limit.</small></p></div></div>
+    <div class="rule"><div class="num">9</div><div><p>Monthly target 5% to 12%<small>Maximum 1% risk per trade. Maximum 2 trades per day.</small></p></div></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="stitle">
+    <h3>How The Split Works</h3>
+    <p>Starter package — example</p>
+  </div>
+  <div class="example">
+    <div class="flow">
+      <div class="step"><small>Total paid</small><b>₹10,000</b></div>
+      <div class="arrow">→</div>
+      <div class="step"><small>Trading capital</small><b>₹7,000</b></div>
+      <div class="arrow">→</div>
+      <div class="step gold"><small>3x target</small><b>₹21,000</b></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <b>TREASURY NOVA</b>
+    <p class="disc">
+      Trading carries market risk. Past performance does not promise future profit.
+      Daily ROI is paid only on profit days and is 0 on loss days.
+      All amounts are in Indian Rupees (₹).
+    </p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var cv = document.getElementById('chart');
+  var ctx = cv.getContext('2d');
+  var pnlEl = document.getElementById('pnl');
+  var barFill = document.getElementById('barFill');
+  var barPct = document.getElementById('barPct');
+  var candles = [];
+  var BASE = 7000, TARGET = 21000, earned = 0;
+  var STEP = 95;            // ms per candle: fast movement
+  var W = 0, H = 0, dpr = window.devicePixelRatio || 1;
+  var GAP = 12, CW = 6, count = 0;
+  var acc = 0, prev = 0;
+  var tick = 0;             // candle counter for the wave pattern
+  var WAVE = 24;            // candles in one full up + down wave
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var n = Math.ceil(W / GAP) + 3;
+    while (candles.length < n) candles.push(makeCandle(candles.length ? candles[candles.length - 1].c : BASE));
+    while (candles.length > n) candles.shift();
+    count = n;
+  }
+  window.addEventListener('resize', function () { resize(); draw(0); });
+  resize();
+
+  // Two candle patterns, swapped every SWITCH candles:
+  //   0 = WAVE     clear up leg, then clear down leg (sine driven)
+  //   1 = RANDOM   small mixed candles with a small upward push
+  var SWITCH = 34, mode = 0, modeAt = 0;
+
+  function makeCandle(p) {
+    var o = p, dir, size;
+    if (mode === 0) {
+      // wave: direction flips at the top and the bottom of each wave
+      var phase = Math.sin((tick % WAVE) / WAVE * Math.PI * 2);
+      var step = Math.sin((tick % WAVE) / WAVE * Math.PI * 2 + 0.9);
+      dir = step >= 0 ? 1 : -1;
+      size = 12 + Math.abs(phase) * 30 + Math.random() * 16;
+    } else {
+      dir = Math.random() > 0.48 ? 1 : -1;
+      size = 8 + Math.random() * 34;
+    }
+    tick++;
+    if (tick - modeAt >= SWITCH) { mode = 1 - mode; modeAt = tick; }
+    var c = Math.max(4000, o + dir * size);
+    var hi = Math.max(o, c) + Math.random() * 14;
+    var lo = Math.min(o, c) - Math.random() * 14;
+    return { o: o, c: c, hi: hi, lo: lo };
+  }
+
+  function draw(slide) {
+    ctx.clearRect(0, 0, W, H);
+
+    // grid
+    ctx.strokeStyle = 'rgba(212,175,55,.10)';
+    ctx.lineWidth = 1;
+    for (var g = 0; g < 6; g++) {
+      var gy = (H / 6) * g + 0.5;
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+    }
+
+    var min = Infinity, max = -Infinity;
+    for (var q = 0; q < candles.length; q++) {
+      if (candles[q].lo < min) min = candles[q].lo;
+      if (candles[q].hi > max) max = candles[q].hi;
+    }
+    var pad = (max - min) * 0.18 || 10;
+    min -= pad; max += pad;
+    function yOf(v) { return H - ((v - min) / (max - min)) * H; }
+
+    var startX = W - candles.length * GAP - slide * GAP;
+
+    // gold trend line with glow
+    ctx.beginPath();
+    for (var i = 0; i < candles.length; i++) {
+      var x = startX + i * GAP + GAP / 2;
+      var y = yOf(candles[i].c);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.save();
+    ctx.shadowColor = 'rgba(243,217,138,.7)';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = 'rgba(243,217,138,.85)';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+
+    // soft area under the line
+    var grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(212,175,55,.22)');
+    grad.addColorStop(1, 'rgba(212,175,55,0)');
+    ctx.lineTo(startX + (candles.length - 1) * GAP + GAP / 2, H);
+    ctx.lineTo(startX + GAP / 2, H);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // candles
+    for (var j = 0; j < candles.length; j++) {
+      var k = candles[j];
+      var cx = startX + j * GAP + GAP / 2;
+      if (cx < -GAP) continue;
+      var up = k.c >= k.o;
+      var col = up ? 'rgba(34,197,94,.9)' : 'rgba(239,68,68,.9)';
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cx) + 0.5, yOf(k.hi));
+      ctx.lineTo(Math.round(cx) + 0.5, yOf(k.lo));
+      ctx.stroke();
+      var top = yOf(Math.max(k.o, k.c));
+      var hgt = Math.max(2, Math.abs(yOf(k.o) - yOf(k.c)));
+      ctx.fillRect(cx - CW / 2, top, CW, hgt);
+    }
+
+    // last price line and pulsing dot
+    var lastK = candles[candles.length - 1];
+    var lx = startX + (candles.length - 1) * GAP + GAP / 2;
+    var ly = yOf(lastK.c);
+    ctx.setLineDash([5, 6]);
+    ctx.strokeStyle = 'rgba(243,217,138,.45)';
+    ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(W, ly); ctx.stroke();
+    ctx.setLineDash([]);
+
+    var t = (Date.now() % 1200) / 1200;
+    var r = 3 + 5 * (1 - Math.abs(t * 2 - 1));
+    ctx.beginPath();
+    ctx.arc(lx, ly, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(243,217,138,' + (0.35 - 0.3 * Math.abs(t * 2 - 1)) + ')';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(lx, ly, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#f3d98a';
+    ctx.fill();
+  }
+
+  function advance() {
+    var lastK = candles[candles.length - 1];
+    var next = makeCandle(lastK.c);
+    candles.push(next);
+    if (candles.length > count) candles.shift();
+
+    var move = next.c - lastK.c;
+    earned += move * 0.7;
+    if (earned < 0) earned = 0;
+    var pct = Math.min(100, (earned / (TARGET - BASE)) * 100);
+    barFill.style.width = pct.toFixed(1) + '%';
+    barPct.textContent = pct.toFixed(1) + '%';
+    pnlEl.textContent = '₹' + Math.round(earned).toLocaleString('en-IN');
+    pnlEl.style.color = move >= 0 ? '#22c55e' : '#ef4444';
+
+    if (pct >= 100) {
+      earned = 0;
+      for (var z = 0; z < candles.length; z++) candles[z].c = candles[z].o = BASE;
+    }
+  }
+
+  function frame(now) {
+    if (!prev) prev = now;
+    acc += now - prev;
+    prev = now;
+    while (acc >= STEP) { advance(); acc -= STEP; }
+    draw(acc / STEP);
+    requestAnimationFrame(frame);
+  }
+
+  draw(0);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
