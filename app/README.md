@@ -21,8 +21,12 @@ Login is by email only. The admin account gets the `ADMIN_EMAIL` address.
 Open `/login`, enter that email, and press Send OTP. The code goes to that email.
 If email is not set up yet, the code shows on the screen.
 
-The admin creates each client account from the admin panel, with the client email.
-Then the client logs in with that email and the code from the mail.
+A client can also make the account alone: open `/signup`, enter name, email and
+mobile number, then the code from the mail opens the client panel.
+The admin can still create a client from the admin panel.
+
+Signup always makes a client account. The admin panel opens only for the admin
+emails in `.env` (`ADMIN_EMAIL` and `ADMIN_EMAIL_2`), so there are two admins at most.
 
 ## Settings
 
@@ -33,6 +37,8 @@ Then the client logs in with that email and the code from the mail.
 | `GMAIL_USER` | Gmail address that sends the login code |
 | `GMAIL_APP_PASSWORD` | Gmail App Password (16 letters). Not your normal password |
 | `ADMIN_EMAIL` | Email that gets the admin login code |
+| `ADMIN_EMAIL_2` | Optional second admin email |
+| `ADMIN_MOBILE_2` | Contact number for the second admin. Default `9000000001` |
 | `MAIL_FROM` | Optional sender line. Default `TREASURY NOVA <GMAIL_USER>` |
 | `SMTP_HOST` | Optional. Default `smtp.gmail.com` |
 | `SMTP_PORT` | Optional. Default `465` |

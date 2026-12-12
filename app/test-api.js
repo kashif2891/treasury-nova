@@ -75,6 +75,19 @@ ok(me.res.ok && me.data.user.name === "Test Client" && me.data.active === null &
   "client sees own data, no active package after 3x");
 ok(me.data.totals.earned >= 21000, "client total profit shown", String(me.data.totals.earned));
 
+const signup = await post("/api/signup", { name: "Signup Client", email: "signup@example.com", mobile: "9123456780" });
+ok(signup.res.ok, "client signs up with own email", JSON.stringify(signup.data));
+const signupVerify = await post("/api/verify", { email: "signup@example.com", code: signup.data.devCode });
+ok(signupVerify.data.role === "user", "signup OTP opens the client panel", JSON.stringify(signupVerify.data));
+const signupCookie = (signupVerify.res.headers.get("set-cookie") || "").split(";")[0];
+const signupMe = await get("/api/user/me", signupCookie);
+ok(signupMe.res.ok && signupMe.data.user.email === "signup@example.com" && signupMe.data.active === null,
+  "new account has no package yet");
+const signupAdmin = await get("/api/admin/overview", signupCookie);
+ok(signupAdmin.res.status === 401, "signup never gives the admin panel");
+const signupAgain = await post("/api/signup", { name: "Dup", email: "signup@example.com", mobile: "9123456781" });
+ok(signupAgain.res.status === 400, "same email cannot sign up twice");
+
 const unknown = await post("/api/otp", { email: "nobody@example.com" });
 ok(unknown.res.status === 404, "unknown email cannot login", JSON.stringify(unknown.data));
 

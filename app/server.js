@@ -8,6 +8,8 @@ const PUB = join(DIR, "public");
 const PORT = Number(process.env.TN_PORT || 3000);
 const ADMIN_MOBILE = process.env.ADMIN_MOBILE || "9000000000";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
+const ADMIN_MOBILE_2 = process.env.ADMIN_MOBILE_2 || "9000000001";
+const ADMIN_EMAIL_2 = process.env.ADMIN_EMAIL_2 || "";
 
 const PACKAGES = { Starter: 10000, Silver: 24000, Gold: 49000, Platinum: 99000 };
 const SESSION_COOKIE = "tn_session";
@@ -34,6 +36,13 @@ CREATE TABLE IF NOT EXISTS otps (
   code TEXT NOT NULL,
   expires_at INTEGER NOT NULL,
   used INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS signups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  mobile TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -90,6 +99,16 @@ if (!db.query("SELECT id FROM admins LIMIT 1").get()) {
 }
 if (ADMIN_EMAIL) {
   db.query("UPDATE admins SET email = ? WHERE mobile = ?").run(ADMIN_EMAIL, ADMIN_MOBILE);
+}
+// only two admin accounts exist: the panel is never given out by signup
+if (ADMIN_EMAIL_2 && !db.query("SELECT id FROM admins WHERE lower(email) = ?").get(ADMIN_EMAIL_2.toLowerCase())) {
+  db.query("INSERT INTO admins (mobile, name, email, created_at) VALUES (?, ?, ?, ?)").run(
+    ADMIN_MOBILE_2,
+    "Admin 2",
+    ADMIN_EMAIL_2.toLowerCase(),
+    Date.now()
+  );
+  console.log(`[seed] second admin: ${ADMIN_EMAIL_2}`);
 }
 
 /* ---------------- helpers ---------------- */
@@ -259,6 +278,54 @@ async function api(req, url) {
   const needAdmin = () => (session && session.role === "admin" ? null : json({ error: "Admin login required" }, 401));
   const needUser = () => (session && session.role === "user" ? null : json({ error: "Login required" }, 401));
 
+  /* --- signup: client makes the account with their own Gmail --- */
+  if (path === "/api/signup" && method === "POST") {
+    const name = String(body.name || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const mobile = String(body.mobile || "").replace(/\D/g, "");
+    if (name.length < 2) return json({ error: "Enter your name" }, 400);
+    if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
+    if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+
+    const { admin, user } = findAccount(email);
+    if (admin || user) return json({ error: "This email already has an account. Login instead." }, 400);
+    if (db.query("SELECT id FROM users WHERE mobile = ?").get(mobile))
+      return json({ error: "This mobile number is already used. Enter another number." }, 400);
+    if (db.query("SELECT id FROM admins WHERE mobile = ?").get(mobile))
+      return json({ error: "This mobile number is already used. Enter another number." }, 400);
+
+    const recent = db.query("SELECT created_at FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1").get(email);
+    if (recent && Date.now() - recent.created_at < 45000)
+      return json({ error: "Please wait 45 seconds before you ask for a new OTP" }, 429);
+
+    db.query(
+      `INSERT INTO signups (email, name, mobile, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(email) DO UPDATE SET name = excluded.name, mobile = excluded.mobile, created_at = excluded.created_at`
+    ).run(email, name, mobile, Date.now());
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    db.query("INSERT INTO otps (mobile, email, code, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").run(
+      mobile,
+      email,
+      code,
+      Date.now() + 5 * 60 * 1000,
+      Date.now()
+    );
+
+    const otp = await sendOtp(email, code);
+    console.log(`[signup] ${email} -> ${code}${otp.sent ? " (email accepted)" : ` (not sent: ${otp.reason})`}`);
+    return json({
+      ok: true,
+      channel: otp.channel,
+      sent: otp.sent,
+      emailSent: otp.channel === "email",
+      sentTo: otp.masked,
+      devCode: otp.sent ? null : code,
+      note: otp.sent ? `Code sent to ${otp.masked}` : "Email did not go out, so the code is shown on screen",
+      sendError: otp.reason,
+    });
+  }
+
   /* --- OTP --- */
   if (path === "/api/otp" && method === "POST") {
     const email = String(body.email || "").trim().toLowerCase();
@@ -266,7 +333,7 @@ async function api(req, url) {
 
     const { admin, user } = findAccount(email);
     if (!admin && !user)
-      return json({ error: "No account found with this email. Ask the admin to create your account." }, 404);
+      return json({ error: "No account found with this email. Create an account first." }, 404);
     if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
 
     const recent = db.query("SELECT created_at FROM otps WHERE email = ? ORDER BY id DESC LIMIT 1").get(email);
@@ -310,9 +377,18 @@ async function api(req, url) {
 
     db.query("UPDATE otps SET used = 1 WHERE id = ?").run(row.id);
 
-    const { admin, user } = findAccount(email);
+    let { admin, user } = findAccount(email);
 
-    if (!admin && !user) return json({ error: "No account found with this email. Ask the admin to create your account." }, 403);
+    if (!admin && !user) {
+      const signup = db.query("SELECT * FROM signups WHERE email = ?").get(email);
+      if (!signup) return json({ error: "No account found with this email. Create an account first." }, 403);
+      const info = db
+        .query("INSERT INTO users (mobile, name, email, created_at) VALUES (?, ?, ?, ?)")
+        .run(signup.mobile, signup.name, email, Date.now());
+      db.query("DELETE FROM signups WHERE id = ?").run(signup.id);
+      user = db.query("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
+      console.log(`[signup] client account created: ${email}`);
+    }
     if (user && !user.active) return json({ error: "This account is blocked. Contact the admin." }, 403);
 
     const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
@@ -499,6 +575,7 @@ async function api(req, url) {
 /* ---------------- pages ---------------- */
 const staticFiles = {
   "/login": [join(PUB, "login.html"), "text/html; charset=utf-8"],
+  "/signup": [join(PUB, "signup.html"), "text/html; charset=utf-8"],
   "/admin": [join(PUB, "admin.html"), "text/html; charset=utf-8"],
   "/dashboard": [join(PUB, "user.html"), "text/html; charset=utf-8"],
   "/app.css": [join(PUB, "app.css"), "text/css; charset=utf-8"],
@@ -542,7 +619,7 @@ Bun.serve({
           if (!s) return redirect("/login");
           if (s.role === "admin") return redirect("/admin");
         }
-        if (path === "/login") {
+        if (path === "/login" || path === "/signup") {
           const s = getSession(req);
           if (s) return redirect(s.role === "admin" ? "/admin" : "/dashboard");
         }
@@ -558,4 +635,4 @@ Bun.serve({
 });
 
 console.log(`TREASURY NOVA running at http://127.0.0.1:${PORT}`);
-console.log(`Admin panel: http://127.0.0.1:${PORT}/admin  (login mobile: ${ADMIN_MOBILE})`);
+console.log(`Admin panel: http://127.0.0.1:${PORT}/admin  (login email: ${ADMIN_EMAIL || "not set"})`);
