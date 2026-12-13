@@ -72,7 +72,9 @@ See `.env.example`.
 | --- | --- |
 | `ADMIN_MOBILE` | Admin contact number. Default `9000000000` |
 | `TN_PORT` | Server port. Default `3000` |
-| `GMAIL_USER` | Gmail address that sends the login code |
+| `BREVO_API_KEY` | Brevo API key. Sends the login code over HTTPS. Use this on Railway (SMTP is blocked on Hobby/Free) |
+| `RESEND_API_KEY` | Resend API key. Another HTTPS option. Used when `BREVO_API_KEY` is empty |
+| `GMAIL_USER` | Gmail address that sends the login code (SMTP) |
 | `GMAIL_APP_PASSWORD` | Gmail App Password (16 letters). Not your normal password |
 | `ADMIN_EMAIL` | Email that gets the admin login code (owner) |
 | `ADMIN_EMAIL_2` | Optional second admin email |
@@ -89,8 +91,16 @@ See `.env.example`.
 Each client needs an email. The admin adds it when the client is created.
 The code goes to that email. If email is not set up, the code shows on the screen (dev only).
 
-Gmail needs an App Password: Google account → Security → 2-Step Verification →
+Email goes out over an HTTPS API first (`BREVO_API_KEY` or `RESEND_API_KEY`).
+If no key is set, the server uses Gmail SMTP.
+
+Railway blocks outbound SMTP on the Free, Trial and Hobby plans, so on Railway set `BREVO_API_KEY`.
+
+Brevo: make an account, verify the sender address (for example your Gmail), then copy the API key.
+
+Gmail SMTP needs an App Password: Google account → Security → 2-Step Verification →
 App passwords. Put the 16 letters in `GMAIL_APP_PASSWORD` with no spaces.
+SMTP works only on the Railway Pro plan.
 
 Test the mail setup:
 

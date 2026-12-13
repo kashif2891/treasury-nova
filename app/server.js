@@ -702,7 +702,7 @@ async function sendOtp(email, code) {
     return {
       channel: "none",
       sent: false,
-      reason: "Email is not connected yet. Set GMAIL_USER and GMAIL_APP_PASSWORD in .env",
+      reason: "Email is not connected yet. Set BREVO_API_KEY (or RESEND_API_KEY) in the server settings",
       masked: "",
     };
 

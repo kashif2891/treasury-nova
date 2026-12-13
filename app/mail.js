@@ -3,7 +3,7 @@
 import tls from "node:tls";
 
 export function mailConfigured() {
-  return !!(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+  return !!(process.env.BREVO_API_KEY || process.env.RESEND_API_KEY || (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD));
 }
 
 function connect({ host, port, timeout = 20000 }) {
@@ -109,14 +109,60 @@ async function smtpSend({ host, port, user, pass, from, to, subject, text }) {
   }
 }
 
+// Gmail SMTP is blocked on Railway Hobby/Free plans, so an HTTPS email API is used when its key is set.
+async function httpsSend(provider, key, { from, to, subject, text }) {
+  const fromEmail = process.env.MAIL_FROM_EMAIL || process.env.GMAIL_USER || from;
+  const fromName = process.env.MAIL_FROM_NAME || "TREASURY NOVA";
+  if (provider === "brevo") {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": key, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        sender: { email: fromEmail, name: fromName },
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+      }),
+    });
+    if (res.ok) return { sent: true };
+    const detail = await res.text().catch(() => "");
+    return { sent: false, reason: `Brevo refused the mail (${res.status}): ${detail.slice(0, 300)}` };
+  }
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ from: `${fromName} <${fromEmail}>`, to: [to], subject, text }),
+  });
+  if (res.ok) return { sent: true };
+  const detail = await res.text().catch(() => "");
+  return { sent: false, reason: `Resend refused the mail (${res.status}): ${detail.slice(0, 300)}` };
+}
+
 export async function sendMail({ to, subject, text }) {
   const user = process.env.GMAIL_USER;
   const pass = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
-  if (!user || !pass)
-    return { sent: false, reason: "Email not connected: set GMAIL_USER and GMAIL_APP_PASSWORD in .env" };
+  const brevo = process.env.BREVO_API_KEY;
+  const resend = process.env.RESEND_API_KEY;
   if (!to) return { sent: false, reason: "This account has no email address" };
 
   const from = process.env.MAIL_FROM || `TREASURY NOVA <${user}>`;
+
+  if (brevo || resend) {
+    try {
+      return await httpsSend(brevo ? "brevo" : "resend", brevo || resend, { from, to, subject, text });
+    } catch (e) {
+      return { sent: false, reason: String(e && e.message ? e.message : e) };
+    }
+  }
+
+  if (!user || !pass)
+    return {
+      sent: false,
+      reason:
+        "Email not connected: set BREVO_API_KEY (or RESEND_API_KEY) in the server settings. Gmail SMTP also needs GMAIL_USER and GMAIL_APP_PASSWORD and a Railway Pro plan",
+    };
+
   try {
     await smtpSend({
       host: process.env.SMTP_HOST || "smtp.gmail.com",
