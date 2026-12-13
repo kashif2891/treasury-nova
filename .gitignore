@@ -9,3 +9,7 @@ node_modules/
 # saved web pages do not belong in the repo
 A Treasure Chest*_files/
 A Treasure Chest*.html
+
+# Railway token file
+TREASURY NOVA TOKEN.txt
+.tmp-railway-*.json
