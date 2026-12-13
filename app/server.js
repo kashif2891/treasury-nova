@@ -312,10 +312,10 @@ if (!db.query("SELECT id FROM admins WHERE role = 'owner' LIMIT 1").get()) {
 // seed packages catalog
 if (!db.query("SELECT id FROM packages LIMIT 1").get()) {
   const seedPkgs = [
-    ["Starter", "Starter", 10000, "Basic package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
-    ["Silver", "Basic", 24000, "Basic package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
-    ["Gold", "Premium", 49000, "Premium package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
-    ["Platinum", "Elite", 99000, "Elite package. 30% subscription, 70% trading, 5% one time bonus, 3x target."],
+    ["Starter", "Starter", 10000, "Basic package. 30% subscription, 70% trading, 1% one time bonus, 3x target."],
+    ["Silver", "Basic", 24000, "Basic package. 30% subscription, 70% trading, 1% one time bonus, 3x target."],
+    ["Gold", "Premium", 49000, "Premium package. 30% subscription, 70% trading, 1% one time bonus, 3x target."],
+    ["Platinum", "Elite", 99000, "Elite package. 30% subscription, 70% trading, 1% one time bonus, 3x target."],
   ];
   for (const [code, name, price, desc] of seedPkgs) {
     db.query("INSERT INTO packages (code, name, price, description, active, created_at) VALUES (?,?,?,?,?,?)").run(code, name, price, desc, 1, Date.now());
@@ -443,7 +443,6 @@ function subView(sub) {
     remaining: money(Math.max(0, sub.target - earned)),
     progress: money(progress),
     createdAt: sub.created_at,
-    unlockAt: sub.created_at + 182 * 86400000,
   };
 }
 
@@ -1204,7 +1203,7 @@ async function api(req, url) {
 
     const fee = money(amount * 0.3);
     const trading = money(amount * 0.7);
-    const bonus = money(trading * 0.05);
+    const bonus = money(trading * 0.01);
     const target = money(trading * 3);
 
     const info = db

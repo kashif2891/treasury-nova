@@ -57,8 +57,8 @@ changes only inside a server transaction.
 ## Money rules the server applies
 
 - Subscription fee: 30% of the amount, company keeps it.
-- Trading capital: 70% of the amount, locked for 6 months minimum.
-- One time bonus: 5% of trading capital. The admin releases it.
+- Trading capital: 70% of the amount. No lock. Daily profit 0.16% to 0.40% of the trading capital.
+- One time bonus: 1% of trading capital. The admin releases it.
 - 3x target: trading capital x 3.
 - Profit split: client 70%, company 20%, referral 10%. A loss day pays the client 0.
 - When the client share reaches the 3x target, the package is marked completed and

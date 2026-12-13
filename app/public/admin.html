@@ -146,11 +146,20 @@ function renderOverview(){
         <div class="grid" style="gap:10px;font-size:.84rem">
           <div class="stat"><small>Subscription fee</small><b style="font-size:.95rem">30% of the amount (company keeps it)</b></div>
           <div class="stat"><small>Trading capital</small><b style="font-size:.95rem">70% of the amount</b></div>
-          <div class="stat"><small>One time bonus</small><b style="font-size:.95rem">5% of trading capital</b></div>
+          <div class="stat"><small>One time bonus</small><b style="font-size:.95rem">1% of trading capital</b></div>
           <div class="stat"><small>3x target</small><b style="font-size:.95rem">Trading capital × 3 · then trading stops</b></div>
           <div class="stat"><small>Profit split</small><b style="font-size:.95rem">Client 70% · Company 20% · Referral 10%</b></div>
         </div>
       </div>
+    </div>
+    <div class="panel">
+      <h2>Daily profit calculator</h2>
+      <p class="hint">Type the daily profit percent (for example 0.16 or 0.40). It works for every package.</p>
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div class="field" style="margin:0;flex:1 1 220px"><label>Daily profit (%)</label><input id="pct" inputmode="decimal" placeholder="0.16 or 0.40"></div>
+        <button class="btn gold" id="calcBtn" type="button">Calculate</button>
+      </div>
+      <div id="calcOut" style="margin-top:16px"></div>
     </div>
     <div class="panel">
       <h2>Clients</h2>
@@ -172,7 +181,28 @@ function renderUsers(){
     </tr>`).join('')}</tbody></table></div>`;
   document.querySelectorAll('tr.click').forEach(tr=>tr.addEventListener('click',()=>{selected=Number(tr.dataset.id);renderUsers();renderDetail();}));
 }
+function calcProfit(){
+  const pct = Number($('pct').value);
+  const out = $('calcOut');
+  if(!(pct > 0)){ out.innerHTML = '<p class="hint">Type a daily profit percent first, for example 0.16 or 0.40.</p>'; return; }
+  const rows = state.users.filter(u => u.status === 'active' && u.trading > 0);
+  if(!rows.length){ out.innerHTML = '<p class="hint">No active plan right now.</p>'; return; }
+  let tAmt = 0, tClient = 0, tCo = 0, tRef = 0;
+  const body = rows.map(u => {
+    const amt = u.trading * pct / 100;
+    const client = amt * 0.7, co = amt * 0.2, ref = amt * 0.1;
+    tAmt += amt; tClient += client; tCo += co; tRef += ref;
+    return `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.package)}</td><td>${fmt(u.trading)}</td><td style="color:var(--gold2);font-weight:600">${fmt(amt)}</td><td>${fmt(client)}</td><td>${fmt(co)}</td><td>${fmt(ref)}</td></tr>`;
+  }).join('');
+  out.innerHTML = `<div class="tablebox"><table>
+    <thead><tr><th>Client</th><th>Package</th><th>Trading capital</th><th>Daily profit ${pct}%</th><th>Client 70%</th><th>Company 20%</th><th>Referral 10%</th></tr></thead>
+    <tbody>${body}</tbody>
+    <tfoot><tr><th colspan="2">Total · ${rows.length} plan${rows.length===1?'':'s'}</th><th>—</th><th>${fmt(tAmt)}</th><th>${fmt(tClient)}</th><th>${fmt(tCo)}</th><th>${fmt(tRef)}</th></tr></tfoot>
+  </table></div>`;
+}
 function bindOverviewForms(){
+  $('calcBtn').addEventListener('click', calcProfit);
+  $('pct').addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ e.preventDefault(); calcProfit(); } });
   $('f-user').addEventListener('submit', async (e)=>{
     e.preventDefault();
     try {
@@ -190,7 +220,7 @@ async function reloadOverview(){ const res=await fetch('/api/admin/overview'); s
 function subBlock(u,s){
   return `<div class="panel">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <div><h2>${esc(s.package)} · ${fmt(s.amount)}</h2><p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p></div>
+      <div><h2>${esc(s.package)} · ${fmt(s.amount)}</h2><p class="hint">Started ${dmy(s.createdAt)} · No lock</p></div>
       <span class="tag ${s.stopped?'done':'active'}">${s.stopped?'Trading stopped · 3x done':'Active'}</span>
     </div>
     <div class="grid g4" style="margin-top:14px">
@@ -205,7 +235,7 @@ function subBlock(u,s){
       <div class="stat"><small>Company 20%</small><b>${fmt(s.company)}</b></div>
       <div class="stat"><small>Referral 10%</small><b>${fmt(s.referral)}</b></div>
       <div class="stat"><small>Loss days</small><b>${s.lossDays}</b></div>
-      <div class="stat"><small>Bonus 5%</small><b>${fmt(s.bonus)} ${s.bonusPaid?'<span class="tag done">paid</span>':'<span class="tag none">pending</span>'}</b></div>
+      <div class="stat"><small>Bonus 1%</small><b>${fmt(s.bonus)} ${s.bonusPaid?'<span class="tag done">paid</span>':'<span class="tag none">pending</span>'}</b></div>
     </div>
     ${s.stopped?'':`<h3>Post today's result</h3>
     <form class="trade-form" data-sub="${s.id}" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
@@ -213,7 +243,7 @@ function subBlock(u,s){
       <div><label>Profit or loss (₹, minus for loss)</label><input name="pnl" inputmode="decimal" placeholder="e.g. 250 or -120"></div>
       <button class="btn gold" type="submit">Add</button>
     </form>`}
-    ${!s.bonusPaid && !s.stopped?`<button class="btn sm" data-bonus="${s.id}" style="margin-top:12px">Release 5% bonus (${fmt(s.bonus)})</button>`:''}
+    ${!s.bonusPaid && !s.stopped?`<button class="btn sm" data-bonus="${s.id}" style="margin-top:12px">Release 1% bonus (${fmt(s.bonus)})</button>`:''}
   </div>`;
 }
 function renderDetail(){
@@ -274,7 +304,7 @@ function renderDetail(){
   $('f-sub').addEventListener('submit', async (e)=>{
     e.preventDefault();
     try {
-      const res = await fetch(`/api/admin/users/${u.id}/subscription`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({package:$('pkg').value,amount:Number($('pkg-amount').value})});
+      const res = await fetch(`/api/admin/users/${u.id}/subscription`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({package:$('pkg').value,amount:Number($('pkg-amount').value)})});
       const data = await res.json();
       if(!res.ok) throw new Error(data.error);
       say(`Package added. Trading ${fmt(data.trading)}, 3x target ${fmt(data.target)}.`,'ok');

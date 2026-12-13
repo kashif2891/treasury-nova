@@ -114,14 +114,14 @@ function subCard(s, isActive){
   return `<div class="panel">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div><h2>${esc(s.package)} package ${isActive?'':'<span class="tag done" style="margin-left:8px">Completed</span>'}</h2>
-      <p class="hint">Started ${dmy(s.createdAt)} · Lock ends ${dmy(s.unlockAt)}</p></div>
+      <p class="hint">Started ${dmy(s.createdAt)} · No lock</p></div>
       <span class="tag ${s.stopped?'done':'active'}">${s.stopped?'Trading stopped · 3x done':'Trading active'}</span>
     </div>
     <div class="grid g4" style="margin-top:16px">
       <div class="stat"><small>Total paid</small><b>${fmt(s.amount)}</b></div>
       <div class="stat"><small>Subscription 30%</small><b>${fmt(s.fee)}</b></div>
       <div class="stat"><small>Trading 70%</small><b>${fmt(s.trading)}</b></div>
-      <div class="stat"><small>One time bonus 5%</small><b>${fmt(s.bonus)}</b></div>
+      <div class="stat"><small>One time bonus 1%</small><b>${fmt(s.bonus)}</b></div>
     </div>
     <h3>Progress to 3x target</h3>
     <div class="progress ${s.stopped?'complete':''}"><i style="width:${s.progress}%"></i></div>

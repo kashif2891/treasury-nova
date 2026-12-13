@@ -46,8 +46,8 @@ const dup = await post("/api/admin/users", { name: "Dup", mobile: "9123456789" }
 ok(dup.res.status === 400, "duplicate mobile rejected");
 
 const sub = await post(`/api/admin/users/${userId}/subscription`, { package: "Starter", amount: 10000 }, adminCookie);
-ok(sub.res.ok && sub.data.fee === 3000 && sub.data.trading === 7000 && sub.data.bonus === 350 && sub.data.target === 21000,
-  "10,000 split: 3000 / 7000 / 350 / 21000", JSON.stringify(sub.data));
+ok(sub.res.ok && sub.data.fee === 3000 && sub.data.trading === 7000 && sub.data.bonus === 70 && sub.data.target === 21000,
+  "10,000 split: 3000 / 7000 / 70 / 21000", JSON.stringify(sub.data));
 const subId = sub.data.id;
 
 const p1 = await post(`/api/admin/subs/${subId}/trade`, { date: "2026-12-01", pnl: 500 }, adminCookie);
@@ -66,7 +66,7 @@ const p4 = await post(`/api/admin/subs/${subId}/trade`, { date: "2026-12-04", pn
 ok(p4.res.status === 400, "trade after 3x is refused", p4.data.error);
 
 const bonus = await post(`/api/admin/subs/${subId}/bonus`, {}, adminCookie);
-ok(bonus.res.ok && bonus.data.bonus === 350, "bonus release", JSON.stringify(bonus.data));
+ok(bonus.res.ok && bonus.data.bonus === 70, "bonus release", JSON.stringify(bonus.data));
 
 const userLogin = await login("client@example.com");
 ok(userLogin.data.role === "user", "client OTP login works");

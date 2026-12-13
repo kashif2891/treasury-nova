@@ -61,7 +61,7 @@ function say(text, type) {
 document.getElementById('step1').addEventListener('submit', async (e) => {
   e.preventDefault();
   const m = document.getElementById('email').value.trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(m)) return say('Enter a valid email address', 'err');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m)) return say('Enter a valid email address', 'err');
   const btn = document.getElementById('sendBtn');
   btn.disabled = true;
   btn.textContent = 'Sending...';
