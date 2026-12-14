@@ -702,7 +702,7 @@ async function sendOtp(email, code) {
     return {
       channel: "none",
       sent: false,
-      reason: "Email is not connected yet. Set BREVO_API_KEY (or RESEND_API_KEY) in the server settings",
+      reason: "Email is not connected yet. Set MAIL_WEBHOOK_URL (or BREVO_API_KEY) in the server settings",
       masked: "",
     };
 

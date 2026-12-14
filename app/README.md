@@ -72,6 +72,8 @@ See `.env.example`.
 | --- | --- |
 | `ADMIN_MOBILE` | Admin contact number. Default `9000000000` |
 | `TN_PORT` | Server port. Default `3000` |
+| `MAIL_WEBHOOK_URL` | URL of a HTTPS mail relay (a Google Apps Script web app). Sends the code from your Gmail with no SMTP |
+| `MAIL_WEBHOOK_SECRET` | Shared secret for `MAIL_WEBHOOK_URL`. Must match the `SECRET` value in the script |
 | `BREVO_API_KEY` | Brevo API key. Sends the login code over HTTPS. Use this on Railway (SMTP is blocked on Hobby/Free) |
 | `RESEND_API_KEY` | Resend API key. Another HTTPS option. Used when `BREVO_API_KEY` is empty |
 | `GMAIL_USER` | Gmail address that sends the login code (SMTP) |
@@ -91,10 +93,12 @@ See `.env.example`.
 Each client needs an email. The admin adds it when the client is created.
 The code goes to that email. If email is not set up, the code shows on the screen (dev only).
 
-Email goes out over an HTTPS API first (`BREVO_API_KEY` or `RESEND_API_KEY`).
+Email goes out over an HTTPS API first (`MAIL_WEBHOOK_URL`, then `BREVO_API_KEY` or `RESEND_API_KEY`).
 If no key is set, the server uses Gmail SMTP.
 
-Railway blocks outbound SMTP on the Free, Trial and Hobby plans, so on Railway set `BREVO_API_KEY`.
+Railway blocks outbound SMTP on the Free, Trial and Hobby plans, so on Railway set `MAIL_WEBHOOK_URL` or `BREVO_API_KEY`.
+
+The Google Apps Script relay is the free option: paste `tools/gmail-relay.gs` into a new Apps Script project, add a Script property `SECRET` (a long random string), deploy it as a web app (Execute as: Me, Access: Anyone), then put the web app URL in `MAIL_WEBHOOK_URL` and the same secret in `MAIL_WEBHOOK_SECRET`. It sends from your own Gmail, so no API key, IP allow list or domain is needed. The secret lives only in the Script properties and in the server env, never in the repo.
 
 Brevo: make an account, verify the sender address (for example your Gmail), then copy the API key.
 

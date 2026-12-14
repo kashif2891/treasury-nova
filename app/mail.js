@@ -3,7 +3,12 @@
 import tls from "node:tls";
 
 export function mailConfigured() {
-  return !!(process.env.BREVO_API_KEY || process.env.RESEND_API_KEY || (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD));
+  return !!(
+    process.env.MAIL_WEBHOOK_URL ||
+    process.env.BREVO_API_KEY ||
+    process.env.RESEND_API_KEY ||
+    (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
+  );
 }
 
 function connect({ host, port, timeout = 20000 }) {
@@ -139,14 +144,40 @@ async function httpsSend(provider, key, { from, to, subject, text }) {
   return { sent: false, reason: `Resend refused the mail (${res.status}): ${detail.slice(0, 300)}` };
 }
 
+// A HTTPS web hook (for example a Google Apps Script web app) that sends the mail from a Gmail mailbox.
+async function webhookSend(url, secret, { to, subject, text }) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ secret, to, subject, text }),
+  });
+  const body = await res.text().catch(() => "");
+  let ok = res.ok;
+  try {
+    const parsed = JSON.parse(body);
+    if (parsed && parsed.ok === false) ok = false;
+  } catch {}
+  if (ok) return { sent: true };
+  return { sent: false, reason: `Email relay refused the mail (${res.status}): ${body.slice(0, 300)}` };
+}
+
 export async function sendMail({ to, subject, text }) {
   const user = process.env.GMAIL_USER;
   const pass = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
   const brevo = process.env.BREVO_API_KEY;
   const resend = process.env.RESEND_API_KEY;
+  const hook = process.env.MAIL_WEBHOOK_URL;
   if (!to) return { sent: false, reason: "This account has no email address" };
 
   const from = process.env.MAIL_FROM || `TREASURY NOVA <${user}>`;
+
+  if (hook) {
+    try {
+      return await webhookSend(hook, process.env.MAIL_WEBHOOK_SECRET || "", { to, subject, text });
+    } catch (e) {
+      return { sent: false, reason: String(e && e.message ? e.message : e) };
+    }
+  }
 
   if (brevo || resend) {
     try {
